@@ -14,7 +14,8 @@ use DH\Auditor\Tests\Reader\EntryCriteriaTest;
  * - entities: FQCNs of the audited entities to read (null: all those the current user can read)
  * - objectId: id of one object, with exactly one entity
  * - rootClass and rootId: the history of an audit root (#[AuditRoot]): the entries of the root itself and of the
- *   entities indexed under it; entities then narrows the indexed entities, rootPaths the root paths
+ *   entities indexed under it; entities then narrows the entities read (the root's own included), rootPaths the
+ *   root paths (the root's own entries are then left out)
  * - types: operations (TransactionType values: "insert", "update"…)
  * - blameIds: ids of the users who made the changes
  * - changedFields: fields changed by the entries (storage support may be needed)
