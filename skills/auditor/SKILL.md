@@ -135,7 +135,10 @@ drive `BlameOrigin`.
 ## Reading entries: `DH\Auditor\Model\Entry`
 
 Readers come from the provider (Doctrine: `DH\Auditor\Provider\Doctrine\Persistence\Reader\Reader`,
-`createQuery()`, `createRootQuery()`). They return `Entry` objects:
+`createQuery()`, `createRootQuery()`). Provider-agnostic code uses the core contract
+`DH\Auditor\Reader\AuditReaderInterface` instead: `getReadableEntities()` and
+`find(EntryCriteria $criteria, int $limit, ?string $after): EntryPage` (most recent first, cursor in
+`$page->nextCursor`, last transaction kept whole). Both return `Entry` objects:
 
 ```php
 $entry->id;              // ?int

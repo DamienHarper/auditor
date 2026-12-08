@@ -100,6 +100,7 @@ Auditor (src/Auditor.php)
 | `TransactionType` | `src/Model/TransactionType.php` | Backed string enum for operation types |
 | `LifecycleEvent` | `src/Event/LifecycleEvent.php` | Event dispatched per audit entry |
 | `AuditEventSubscriber` | `src/EventSubscriber/AuditEventSubscriber.php` | Fans `LifecycleEvent` out to providers |
+| `AuditReaderInterface` / `EntryCriteria` / `EntryPage` | `src/Reader/` | Provider-agnostic read contract: entries by criteria, cursor pages (implemented by the provider readers) |
 
 ### PHP Attributes for entity configuration
 

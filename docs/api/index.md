@@ -160,6 +160,31 @@ interface ConfigurationInterface
 }
 ```
 
+### AuditReaderInterface
+
+Provider-agnostic read contract, implemented by the provider readers (see [Querying](../querying/index.md)).
+
+```php
+namespace DH\Auditor\Reader;
+
+interface AuditReaderInterface
+{
+    /** @return list<string> FQCNs of the audited entities the current user can read */
+    public function getReadableEntities(): array;
+
+    // Entries matching $criteria, most recent first, by cursor pages (last transaction kept whole)
+    public function find(EntryCriteria $criteria, int $limit = 50, ?string $after = null): EntryPage;
+}
+
+final readonly class EntryPage
+{
+    public array $entries;          // list<Entry>
+    public ?string $nextCursor;     // null on the last page
+    public function isEmpty(): bool;
+    public function hasMore(): bool;
+}
+```
+
 ## 🔌 DoctrineProvider
 
 > [!WARNING]
