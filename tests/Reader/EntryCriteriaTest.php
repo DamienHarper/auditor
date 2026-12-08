@@ -45,6 +45,20 @@ final class EntryCriteriaTest extends TestCase
         $this->assertSame(['post'], $criteria->rootPaths);
     }
 
+    public function testObjectHistoryWithTheSameEntityTwice(): void
+    {
+        $criteria = new EntryCriteria(entities: ['App\Post', 'App\Post'], objectId: '42');
+
+        $this->assertSame('42', $criteria->objectId);
+    }
+
+    public function testRootPathsWithTheRootClassAndAnotherEntity(): void
+    {
+        $criteria = new EntryCriteria(entities: ['App\Post', 'App\Comment'], rootClass: 'App\Post', rootId: '1', rootPaths: ['post']);
+
+        $this->assertSame(['post'], $criteria->rootPaths);
+    }
+
     /**
      * @param array<string, mixed> $arguments
      */
@@ -68,6 +82,18 @@ final class EntryCriteriaTest extends TestCase
 
         yield 'object id with two entities' => [['entities' => ['A', 'B'], 'objectId' => '1'], 'exactly one entity'];
 
+        yield 'empty object id' => [['entities' => ['A'], 'objectId' => ''], 'The "objectId" criterion cannot be an empty string'];
+
+        yield 'empty root class' => [['rootClass' => '', 'rootId' => '1'], 'The "rootClass" criterion cannot be an empty string'];
+
+        yield 'empty root id' => [['rootClass' => 'App\Post', 'rootId' => ''], 'The "rootId" criterion cannot be an empty string'];
+
+        yield 'empty transaction id' => [['transactionId' => ''], 'The "transactionId" criterion cannot be an empty string'];
+
+        yield 'empty entity' => [['entities' => ['A', '']], 'The "entities" criterion cannot hold an empty string'];
+
+        yield 'empty root path' => [['rootClass' => 'App\Post', 'rootId' => '1', 'rootPaths' => ['']], 'The "rootPaths" criterion cannot hold an empty string'];
+
         yield 'root class without id' => [['rootClass' => 'App\Post'], 'both a class and an id'];
 
         yield 'root id without class' => [['rootId' => '1'], 'both a class and an id'];
@@ -75,6 +101,8 @@ final class EntryCriteriaTest extends TestCase
         yield 'root and object id' => [['entities' => ['A'], 'objectId' => '1', 'rootClass' => 'B', 'rootId' => '2'], 'cannot be combined'];
 
         yield 'paths without root' => [['rootPaths' => ['post']], 'need an audit root'];
+
+        yield 'paths with the root class alone' => [['entities' => ['App\Post', 'App\Post'], 'rootClass' => 'App\Post', 'rootId' => '1', 'rootPaths' => ['post']], 'cannot be the root class alone'];
 
         yield 'unknown type' => [['types' => ['delete']], 'Unknown operation type "delete"'];
 

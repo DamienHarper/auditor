@@ -36,7 +36,8 @@ interface AuditReaderInterface
      *
      * @throws AccessDeniedException    when the criteria name an entity the current user cannot read
      * @throws InvalidArgumentException when the criteria name an entity that is not audited, when the cursor is not
-     *                                  one this reader returned, or when a criterion is not supported by the storage
+     *                                  one this reader returned, when $limit is lower than 1, or when a criterion is
+     *                                  not supported by the storage
      */
     public function find(EntryCriteria $criteria, int $limit = 50, ?string $after = null): EntryPage;
 }

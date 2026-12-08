@@ -50,7 +50,19 @@ final readonly class EntryCriteria
             throw new InvalidArgumentException('The list of entities cannot be empty: pass null to read all entities.');
         }
 
-        if (null !== $objectId && (null === $entities || 1 !== \count($entities))) {
+        foreach (['objectId' => $objectId, 'rootClass' => $rootClass, 'rootId' => $rootId, 'transactionId' => $transactionId] as $name => $value) {
+            if ('' === $value) {
+                throw new InvalidArgumentException(\sprintf('The "%s" criterion cannot be an empty string: pass null to leave it out.', $name));
+            }
+        }
+
+        foreach (['entities' => $entities ?? [], 'rootPaths' => $rootPaths] as $name => $values) {
+            if (\in_array('', $values, true)) {
+                throw new InvalidArgumentException(\sprintf('The "%s" criterion cannot hold an empty string.', $name));
+            }
+        }
+
+        if (null !== $objectId && (null === $entities || 1 !== \count(array_unique($entities)))) {
             throw new InvalidArgumentException('An object id needs exactly one entity.');
         }
 
@@ -66,13 +78,17 @@ final readonly class EntryCriteria
             throw new InvalidArgumentException('Root paths need an audit root.');
         }
 
+        if ([] !== $rootPaths && null !== $entities && [$rootClass] === array_values(array_unique($entities))) {
+            throw new InvalidArgumentException('Root paths leave out the entries of the root itself: the entities cannot be the root class alone.');
+        }
+
         foreach ($types as $type) {
             if (null === TransactionType::tryFrom($type)) {
                 throw new InvalidArgumentException(\sprintf('Unknown operation type "%s".', $type));
             }
         }
 
-        if (null !== $since && null !== $until && $since >= $until) {
+        if ($since instanceof \DateTimeImmutable && $until instanceof \DateTimeImmutable && $since >= $until) {
             throw new InvalidArgumentException('The "since" date must be before the "until" date.');
         }
     }

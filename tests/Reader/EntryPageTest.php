@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace DH\Auditor\Tests\Reader;
 
+use DH\Auditor\Exception\InvalidArgumentException;
 use DH\Auditor\Model\Entry;
 use DH\Auditor\Reader\EntryPage;
 use PHPUnit\Framework\Attributes\Small;
@@ -32,5 +33,13 @@ final class EntryPageTest extends TestCase
         $this->assertTrue($page->hasMore());
         $this->assertSame([$entry], $page->entries);
         $this->assertSame('cursor', $page->nextCursor);
+    }
+
+    public function testEmptyPageCannotHaveACursor(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('cannot have a next cursor');
+
+        new EntryPage([], 'cursor');
     }
 }
