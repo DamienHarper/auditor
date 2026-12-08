@@ -6,7 +6,7 @@ description: "Querying audit log entries: the provider-agnostic AuditReaderInter
 
 Each provider implements its own reader and filter system, adapted to its storage. On top of
 them, the core defines a small **provider-agnostic read contract**, `AuditReaderInterface`, for
-code that must work with any provider (such as the `auditor-mcp` server).
+code that must work with any provider (such as an MCP server).
 
 ## The read contract (`AuditReaderInterface`)
 
@@ -17,17 +17,18 @@ use DH\Auditor\Reader\EntryCriteria;
 /** @var AuditReaderInterface $reader */
 $reader->getReadableEntities();   // FQCNs of the audited entities the current user can read
 
-$page = $reader->find(new EntryCriteria(
+$criteria = new EntryCriteria(
     entities: [Post::class],
     objectId: '42',
     types: ['update'],
     since: new \DateTimeImmutable('-7 days'),
-), limit: 20);
+);
+$page = $reader->find($criteria, limit: 20);
 
 foreach ($page->entries as $entry) { /* DH\Auditor\Model\Entry, most recent first */ }
 
 if ($page->hasMore()) {
-    $next = $reader->find($criteria, 20, after: $page->nextCursor);
+    $next = $reader->find($criteria, limit: 20, after: $page->nextCursor);
 }
 ```
 
@@ -46,7 +47,11 @@ if ($page->hasMore()) {
   to keep its last transaction whole.
 - The access rules of the provider apply: an entity named in `entities` that the current user
   cannot read throws `AccessDeniedException`; without `entities`, such entities are skipped.
-- The Doctrine provider's `Reader` implements it.
+- The criteria are checked when they are built: contradictory or empty values (an empty string, an
+  object id with several entities, root paths with only the root class…) throw an
+  `InvalidArgumentException`, and so does a `limit` lower than 1.
+- Requires `damienharper/auditor` 5.1. The `Reader` of `auditor-doctrine-provider` implements it
+  from its first release that requires auditor 5.1.
 
 ## What providers typically offer
 
