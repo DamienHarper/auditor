@@ -154,6 +154,7 @@ Database support depends on the provider used. Via **DoctrineProvider**:
 - **[auditor-doctrine-provider](https://github.com/DamienHarper/auditor-doctrine-provider)** - Doctrine ORM provider
 - **[auditor-eloquent-provider](https://github.com/DamienHarper/auditor-eloquent-provider)** - Eloquent ORM provider
 - **[auditor-bundle](https://github.com/DamienHarper/auditor-bundle)** - Symfony bundle for seamless integration
+- **[auditor-laravel](https://github.com/DamienHarper/auditor-laravel)** - Laravel integration, with the Eloquent provider
 
 ## License
 
