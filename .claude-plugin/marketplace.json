@@ -1,7 +1,7 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "auditor",
-  "description": "Agent Skills for the auditor PHP audit log library family: core, Doctrine ORM provider and Symfony bundle.",
+  "description": "Agent Skills for the auditor PHP audit log library family: core, Doctrine ORM and Eloquent providers, Symfony bundle and Laravel integration.",
   "owner": {
     "name": "Damien Harper",
     "url": "https://github.com/DamienHarper"
@@ -33,6 +33,26 @@
       "description": "Symfony bundle (formerly DoctrineAuditBundle): installation, configuration, viewer, security and customization.",
       "category": "development",
       "tags": ["php", "symfony", "doctrine", "audit-log"]
+    },
+    {
+      "name": "auditor-eloquent-provider",
+      "source": {
+        "source": "github",
+        "repo": "DamienHarper/auditor-eloquent-provider"
+      },
+      "description": "Eloquent ORM provider: configuration, audit tables, transactions and querying audit entries, with Laravel or standalone Illuminate Database.",
+      "category": "development",
+      "tags": ["php", "eloquent", "audit-log"]
+    },
+    {
+      "name": "auditor-laravel",
+      "source": {
+        "source": "github",
+        "repo": "DamienHarper/auditor-laravel"
+      },
+      "description": "Laravel integration: installation, config/auditor.php, viewer and its access control, Artisan commands, histories and test assertions.",
+      "category": "development",
+      "tags": ["php", "laravel", "eloquent", "audit-log"]
     }
   ]
 }

@@ -15,6 +15,9 @@ or query them: **providers** do.
 - **Symfony apps** install `damienharper/auditor-bundle`: it wires the Auditor, the Doctrine provider, the user,
   security and role checker services, the viewer and the commands. Configure through the bundle, not by hand.
 - Plain PHP with Doctrine ORM: core + `auditor-doctrine-provider`, wired manually.
+- **Laravel apps** install `damienharper/auditor-laravel`: it wires the Auditor and the Eloquent provider
+  (`damienharper/auditor-eloquent-provider`, namespace `DH\Auditor\Provider\Eloquent`), the viewer and the Artisan
+  commands. Eloquent without Laravel: core + `auditor-eloquent-provider`, wired manually.
 
 ## Packages and versions
 
@@ -23,6 +26,8 @@ or query them: **providers** do.
 | `damienharper/auditor` | 5.x | Core: contracts, attributes, `Entry`, events, histories |
 | `damienharper/auditor-doctrine-provider` | 2.x | Doctrine ORM change detection, audit tables, `Reader`, `audit:*` commands |
 | `damienharper/auditor-bundle` | 8.x | Symfony integration and viewer |
+| `damienharper/auditor-eloquent-provider` | 1.x | Eloquent ORM change detection, audit tables, `Reader` (auditor >= 5.1) |
+| `damienharper/auditor-laravel` | 1.x | Laravel 13 integration and viewer (auditor >= 5.1) |
 
 Requirements of 5.x: PHP >= 8.4, Symfony components >= 8.1. 4.x is maintained for bug and security fixes only.
 Check `composer.lock` before assuming which line the project uses: 4.x has no `transactionId`, no `blame` array,
@@ -31,6 +36,8 @@ no histories.
 ```bash
 composer require damienharper/auditor-bundle                      # Symfony
 composer require damienharper/auditor damienharper/auditor-doctrine-provider  # plain PHP + Doctrine ORM
+composer require damienharper/auditor-laravel                     # Laravel
+composer require damienharper/auditor damienharper/auditor-eloquent-provider  # Eloquent without Laravel
 ```
 
 ## Attributes (`DH\Auditor\Attribute\`)
@@ -299,3 +306,4 @@ error semantics and a test: [references/custom-provider.md](references/custom-pr
 - Upgrade 4.x to 5.0 (schema v2, payload changes): https://damienharper.github.io/auditor-docs/auditor/upgrade/v5
   (source: `docs/upgrade/v5.md`)
 - Doctrine provider (reader, filters, commands): https://damienharper.github.io/auditor-docs/auditor-doctrine-provider
+- Eloquent provider: https://damienharper.github.io/auditor-docs/auditor-eloquent-provider
