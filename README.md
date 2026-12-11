@@ -16,16 +16,18 @@ and the audit entry model, and providers do the change tracking and the storage.
 
 
 ## Which package do I need?
-| Your application                     | Install                                                   | Brings                                              |
-|:-------------------------------------|:----------------------------------------------------------|:----------------------------------------------------|
-| Symfony with Doctrine ORM            | `composer require damienharper/auditor-bundle`            | auditor + Doctrine provider + configuration + viewer |
-| Doctrine ORM without Symfony         | `composer require damienharper/auditor-doctrine-provider` | auditor + Doctrine provider                         |
-| Another persistence layer            | `composer require damienharper/auditor`                   | the core only: [write your own provider](docs/providers/custom-provider.md) |
+| Your application                     | Install                                                     | Brings                                              |
+|:-------------------------------------|:------------------------------------------------------------|:----------------------------------------------------|
+| Symfony with Doctrine ORM            | `composer require damienharper/auditor-bundle`              | auditor + Doctrine provider + configuration + viewer |
+| Doctrine ORM without Symfony         | `composer require damienharper/auditor-doctrine-provider`   | auditor + Doctrine provider                         |
+| Laravel                              | `composer require damienharper/auditor-laravel`             | auditor + Eloquent provider + configuration + viewer |
+| Eloquent without Laravel             | `composer require damienharper/auditor-eloquent-provider`   | auditor + Eloquent provider                         |
+| Another persistence layer            | `composer require damienharper/auditor`                     | the core only: [write your own provider](docs/providers/custom-provider.md) |
 
-| Line | auditor | auditor-doctrine-provider | auditor-bundle | Status |
-|:-----|:--------|:--------------------------|:---------------|:-------|
-| Next | 5.x     | 2.x                       | 8.x            | Active development |
-| Latest stable | 4.x  | 1.x                       | 7.x            | Maintained |
+| Line | auditor | auditor-doctrine-provider | auditor-bundle | auditor-eloquent-provider | auditor-laravel | Status |
+|:-----|:--------|:--------------------------|:---------------|:--------------------------|:----------------|:-------|
+| Current | 5.x  | 2.x                       | 8.x            | 1.x                       | 1.x             | Active development |
+| Previous | 4.x | 1.x                       | 7.x            | -                         | -               | Bug and security fixes |
 
 Since auditor 5.0 the Doctrine provider is no longer part of this package: it lives in
 `auditor-doctrine-provider` (in 4.x it is still bundled, deprecated). `auditor-bundle` was formerly
@@ -37,7 +39,7 @@ Each package ships an [Agent Skill](https://agentskills.io) in its `skills/` fol
 once installed) describing its API. The copy in `vendor/` matches your installed version; the marketplace serves the current major. With Claude Code:
 ```
 /plugin marketplace add DamienHarper/auditor
-/plugin install auditor-bundle@auditor
+/plugin install auditor-bundle@auditor     # or auditor-doctrine-provider, auditor-laravel, auditor-eloquent-provider
 ```
 The documentation is also available as [llms.txt](https://damienharper.github.io/auditor-docs/llms.txt).
 
@@ -63,6 +65,10 @@ so that even if something fails the global state remains clean.
 
 It supports MySQL, MariaDB, PostgreSQL and SQLite. Symfony applications use
 [`auditor-bundle`](https://github.com/DamienHarper/auditor-bundle), which also ships a web viewer.
+
+The Eloquent ORM provider, [`auditor-eloquent-provider`](https://github.com/DamienHarper/auditor-eloquent-provider),
+does the same for Eloquent models, in the same audit format, with Laravel or standalone Illuminate Database. Laravel
+applications use [`auditor-laravel`](https://github.com/DamienHarper/auditor-laravel), which also ships a web viewer.
 
 You can also [build your own provider](docs/providers/custom-provider.md).
 
