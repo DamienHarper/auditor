@@ -109,6 +109,7 @@ flowchart TD
 | Provider | Package | Storage technology |
 |----------|---------|-------------------|
 | DoctrineProvider | [auditor-doctrine-provider](https://damienharper.github.io/auditor-docs/auditor-doctrine-provider) | Doctrine ORM / DBAL |
+| EloquentProvider | [auditor-eloquent-provider](https://damienharper.github.io/auditor-docs/auditor-eloquent-provider) | Eloquent ORM (Laravel or standalone Illuminate Database) |
 
 > Need a different backend? See [Building a Custom Provider](providers/custom-provider.md).
 
@@ -151,7 +152,9 @@ Database support depends on the provider used. Via **DoctrineProvider**:
 ## Related Projects
 
 - **[auditor-doctrine-provider](https://github.com/DamienHarper/auditor-doctrine-provider)** - Doctrine ORM provider
+- **[auditor-eloquent-provider](https://github.com/DamienHarper/auditor-eloquent-provider)** - Eloquent ORM provider
 - **[auditor-bundle](https://github.com/DamienHarper/auditor-bundle)** - Symfony bundle for seamless integration
+- **[auditor-laravel](https://github.com/DamienHarper/auditor-laravel)** - Laravel integration, with the Eloquent provider
 
 ## License
 
