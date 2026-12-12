@@ -141,7 +141,7 @@ php bin/console audit:clean [options] [keep]
 | Option         | Short | Description                                        |
 |----------------|-------|----------------------------------------------------|
 | `--no-confirm` |       | Skip confirmation prompt                           |
-| `--dry-run`    |       | Show what would be deleted without executing       |
+| `--dry-run`    |       | Do not execute the statements (with `--dump-sql`, show them) |
 | `--dump-sql`   |       | Show the SQL statements                            |
 | `--date`       | `-d`  | Clean audits before a specific date                |
 | `--exclude`    | `-x`  | Exclude specific entities (can be used multiple times) |
@@ -222,8 +222,8 @@ php bin/console audit:clean P30D
 #### Preview Mode
 
 ```bash
-# See what would be deleted without actually deleting
-php bin/console audit:clean P6M --dry-run
+# Show the statements without executing them
+php bin/console audit:clean P6M --dry-run --dump-sql
 
 # See the SQL statements
 php bin/console audit:clean P6M --dump-sql
@@ -267,7 +267,7 @@ You are about to clean audits created before 2024-01-15 14:30:45: 12 classes inv
  > yes
 
 Starting...
-Cleaning audit tables... (users_audit)
+Cleaning audit tables... (App\Entity\User)
  12/12 [============================] 100%
 Cleaning audit tables... (done)
 
@@ -328,7 +328,8 @@ php bin/console audit:snapshot [options] [--] [<entities>...]
 
 One `insert` entry per entity, whose diffs carry `"snapshot": true` (`Entry::isSnapshot()` returns `true`):
 every audited field with `old: null` and its current value as `new`, as for an insertion. Its `created_at`
-is the date of the snapshot and its blame is the console user.
+is the date of the snapshot and its blame comes from the user provider (with auditor-bundle, the name of the
+command).
 
 Entities that already have an audit entry are skipped, so the command can be run again safely.
 To-many associations are not snapshotted, and enabled Doctrine filters (e.g. soft-delete) apply.
