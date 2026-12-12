@@ -27,6 +27,7 @@ The Doctrine ORM provider lives in the separate [`damienharper/auditor-doctrine-
 composer test                          # all tests, no coverage
 composer test:coverage                 # with Xdebug coverage
 composer testdox                       # testdox format
+composer docs:reference                # rewrite the generated blocks of docs/ (attribute tables)
 vendor/bin/phpunit --filter=AuditorTest # single test class
 ```
 
@@ -103,6 +104,8 @@ Auditor (src/Auditor.php)
 | `AuditReaderInterface` / `EntryCriteria` / `EntryPage` | `src/Reader/` | Provider-agnostic read contract: entries by criteria, cursor pages (implemented by the provider readers) |
 
 ### PHP Attributes for entity configuration
+
+Their constructor `@param` descriptions feed the generated tables of `docs/api/index.md` (`tests/Docs/`, blocks between `<!-- reference:attribute FQCN -->` and `<!-- /reference -->`): run `composer docs:reference` after changing an attribute, `DocsReferenceTest` fails otherwise.
 
 Attributes live in `src/Attribute/`:
 - `#[Auditable]` — marks an entity class as auditable

@@ -18,6 +18,10 @@ use DH\Auditor\Model\RetentionPolicy;
 class Auditable
 {
     /**
+     * @param bool        $enabled    with false, the entity stays configured but no audit entry is written for it
+     * @param null|string $maxAge     ISO 8601 duration after which the entries can be pruned, e.g. "P1Y"
+     * @param null|int    $maxEntries number of most recent entries kept per object when pruning
+     *
      * @throws InvalidArgumentException when the retention values are invalid
      */
     public function __construct(

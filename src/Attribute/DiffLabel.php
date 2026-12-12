@@ -20,7 +20,8 @@ use DH\Auditor\Exception\InvalidArgumentException;
 class DiffLabel
 {
     /**
-     * @param string $resolver FQCN (and service ID) of a DiffLabelResolverInterface implementation
+     * @param string      $resolver FQCN (and service ID) of a DiffLabelResolverInterface implementation
+     * @param null|string $field    name of the labelled field, on a class only
      */
     public function __construct(public string $resolver, public ?string $field = null)
     {

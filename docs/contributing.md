@@ -304,6 +304,18 @@ the auditor packages.
 4. Link it from the related pages, with relative links to the `.md` files.
 5. If you move or remove a page, map its former path to its new one in `docs/redirects.json`.
 
+### Generated Blocks
+
+The parameter tables of the attributes in the [API reference](api/index.md) are generated from the attribute classes
+(constructor parameters and their `@param` descriptions). Each sits between a `<!-- reference:… -->` line and a
+`<!-- /reference -->` line: do not edit it by hand. After changing an attribute, run:
+
+```bash
+composer docs:reference
+```
+
+`DocsReferenceTest` fails while a generated block is not up to date.
+
 A pull request that changes `docs/` builds the site with it and checks every link (`docs-check` workflow); the
 built site is attached to the run. To preview locally, from a clone of
 [auditor-docs](https://github.com/DamienHarper/auditor-docs) next to this repository:

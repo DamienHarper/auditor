@@ -269,21 +269,15 @@ final class User implements UserInterface
 
 ### Auditable
 
-```php
-namespace DH\Auditor\Attribute;
+<!-- reference:attribute DH\Auditor\Attribute\Auditable -->
+`#[Auditable]` · on a class
 
-#[\Attribute(\Attribute::TARGET_CLASS)]
-class Auditable
-{
-    public function __construct(
-        public bool $enabled = true,
-        public ?string $maxAge = null,     // ISO 8601 duration, e.g. 'P1Y'
-        public ?int $maxEntries = null,    // keep the N most recent entries
-    );
-
-    public function getRetentionPolicy(): RetentionPolicy;
-}
-```
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `enabled` | `bool` | `true` | With false, the entity stays configured but no audit entry is written for it |
+| `maxAge` | `?string` | `null` | ISO 8601 duration after which the entries can be pruned, e.g. "P1Y" |
+| `maxEntries` | `?int` | `null` | Number of most recent entries kept per object when pruning |
+<!-- /reference -->
 
 `maxAge` and `maxEntries` define an optional retention policy, applied by providers that support pruning
 (`audit:clean` with the Doctrine provider). Invalid values throw `DH\Auditor\Exception\InvalidArgumentException`
@@ -310,15 +304,13 @@ a positive integer.
 
 ### Ignore
 
-```php
-namespace DH\Auditor\Attribute;
+<!-- reference:attribute DH\Auditor\Attribute\Ignore -->
+`#[Ignore]` · on a class or a property · repeatable
 
-#[\Attribute(\Attribute::TARGET_PROPERTY | \Attribute::TARGET_CLASS | \Attribute::IS_REPEATABLE)]
-class Ignore
-{
-    public function __construct(public ?string $field = null);
-}
-```
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `field` | `?string` | `null` | Name of the ignored field, on a class only |
+<!-- /reference -->
 
 On a property, the property is the ignored field: leave `field` out. On a class, `field` names the
 ignored field, and the attribute can be repeated. This is the form to use on models that do not declare
@@ -336,45 +328,36 @@ class User extends Model {}
 
 ### Security
 
-```php
-namespace DH\Auditor\Attribute;
+<!-- reference:attribute DH\Auditor\Attribute\Security -->
+`#[Security]` · on a class
 
-#[\Attribute(\Attribute::TARGET_CLASS)]
-class Security
-{
-    public const string VIEW_SCOPE = 'view';
-    
-    public function __construct(public array $view);
-}
-```
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `view` | `array<string>` | required | Roles allowed to read the entries (any one of them is enough), checked by the role checker |
+<!-- /reference -->
 
 ### AuditRoot
 
-```php
-namespace DH\Auditor\Attribute;
+<!-- reference:attribute DH\Auditor\Attribute\AuditRoot -->
+`#[AuditRoot]` · on a class · repeatable
 
-#[\Attribute(\Attribute::TARGET_CLASS | \Attribute::IS_REPEATABLE)]
-final readonly class AuditRoot
-{
-    public function __construct(public string $path); // e.g. 'property' or 'visit.property'
-
-    public function getSegments(): array;
-}
-```
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `path` | `string` | required | Association properties from the audited entity to the root, separated by dots |
+<!-- /reference -->
 
 Indexes the audit entries of the entity under a root entity. See [Histories](../history.md).
 
 ### DiffLabel
 
-```php
-namespace DH\Auditor\Attribute;
+<!-- reference:attribute DH\Auditor\Attribute\DiffLabel -->
+`#[DiffLabel]` · on a class or a property · repeatable
 
-#[\Attribute(\Attribute::TARGET_PROPERTY | \Attribute::TARGET_CLASS | \Attribute::IS_REPEATABLE)]
-class DiffLabel
-{
-    public function __construct(public string $resolver, public ?string $field = null);
-}
-```
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `resolver` | `string` | required | FQCN (and service ID) of a DiffLabelResolverInterface implementation |
+| `field` | `?string` | `null` | Name of the labelled field, on a class only |
+<!-- /reference -->
 
 Annotates a field with a resolver service that will translate the raw stored value into a
 human-readable label. The `resolver` argument must be the FQCN of a service that implements
@@ -402,17 +385,14 @@ As with `#[Ignore]`, the attribute can also be put on the class, repeated, with 
 
 ### Mask
 
-```php
-namespace DH\Auditor\Attribute;
+<!-- reference:attribute DH\Auditor\Attribute\Mask -->
+`#[Mask]` · on a class or a property · repeatable
 
-use DH\Auditor\Masking\MaskStrategy;
-
-#[\Attribute(\Attribute::TARGET_PROPERTY | \Attribute::TARGET_CLASS | \Attribute::IS_REPEATABLE)]
-class Mask
-{
-    public function __construct(public MaskStrategy $strategy = MaskStrategy::Hidden, public ?string $field = null);
-}
-```
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `strategy` | `MaskStrategy` | `MaskStrategy::Hidden` | What is stored instead of the values: "***" or a keyed hash |
+| `field` | `?string` | `null` | Name of the masked field, on a class only |
+<!-- /reference -->
 
 Records that a field changed without storing its values. Unlike `#[Ignore]`, the change still shows in the history.
 

@@ -21,6 +21,9 @@ final readonly class AuditRoot
 {
     private const string PATH_PATTERN = '/^[\p{L}_][\p{L}\p{N}_]*(?:\.[\p{L}_][\p{L}\p{N}_]*)*$/u';
 
+    /**
+     * @param string $path association properties from the audited entity to the root, separated by dots
+     */
     public function __construct(public string $path)
     {
         if (1 !== preg_match(self::PATH_PATTERN, $path)) {
