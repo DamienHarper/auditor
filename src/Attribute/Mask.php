@@ -31,6 +31,10 @@ use DH\Auditor\Tests\Attribute\MaskTest;
 #[\Attribute(\Attribute::TARGET_PROPERTY | \Attribute::TARGET_CLASS | \Attribute::IS_REPEATABLE)]
 class Mask
 {
+    /**
+     * @param MaskStrategy $strategy what is stored instead of the values: "***" or a keyed hash
+     * @param null|string  $field    name of the masked field, on a class only
+     */
     public function __construct(public MaskStrategy $strategy = MaskStrategy::Hidden, public ?string $field = null)
     {
         if (null !== $field && '' === mb_trim($field)) {

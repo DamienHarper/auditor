@@ -20,6 +20,9 @@ use DH\Auditor\Exception\InvalidArgumentException;
 #[\Attribute(\Attribute::TARGET_PROPERTY | \Attribute::TARGET_CLASS | \Attribute::IS_REPEATABLE)]
 class Ignore
 {
+    /**
+     * @param null|string $field name of the ignored field, on a class only
+     */
     public function __construct(public ?string $field = null)
     {
         if (null !== $field && '' === mb_trim($field)) {
