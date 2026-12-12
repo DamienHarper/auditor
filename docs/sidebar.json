@@ -97,11 +97,6 @@
       },
       {
         "type": "doc",
-        "id": "commands/index",
-        "label": "Console commands"
-      },
-      {
-        "type": "doc",
         "id": "providers/doctrine/index",
         "label": "Doctrine provider"
       }
