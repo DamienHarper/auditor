@@ -10,6 +10,9 @@ namespace DH\Auditor\Attribute;
 #[\Attribute(\Attribute::TARGET_CLASS)]
 class Security
 {
+    /**
+     * Scope of the roles allowed to read the entries (key of the roles, and scope given to the role checker).
+     */
     public const string VIEW_SCOPE = 'view';
 
     /**

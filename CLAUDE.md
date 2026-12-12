@@ -105,7 +105,7 @@ Auditor (src/Auditor.php)
 
 ### PHP Attributes for entity configuration
 
-Their constructor `@param` descriptions feed the generated tables of `docs/api/index.md` (`tests/Docs/`, blocks between `<!-- reference:attribute FQCN -->` and `<!-- /reference -->`): run `composer docs:reference` after changing an attribute, `DocsReferenceTest` fails otherwise.
+Their constructor `@param` descriptions and the docblock summaries of their public constants and methods feed the generated tables of `docs/api/index.md` (`tests/Docs/`, blocks between `<!-- reference:attribute FQCN -->` and `<!-- /reference -->`): run `composer docs:reference` after changing an attribute, `DocsReferenceTest` fails otherwise; the generator refuses an element without description.
 
 Attributes live in `src/Attribute/`:
 - `#[Auditable]` — marks an entity class as auditable

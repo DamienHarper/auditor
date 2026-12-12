@@ -33,6 +33,9 @@ class Auditable
         new RetentionPolicy($maxAge, $maxEntries);
     }
 
+    /**
+     * The retention policy of maxAge and maxEntries.
+     */
     public function getRetentionPolicy(): RetentionPolicy
     {
         return new RetentionPolicy($this->maxAge, $this->maxEntries);

@@ -307,7 +307,8 @@ the auditor packages.
 ### Generated Blocks
 
 The parameter tables of the attributes in the [API reference](api/index.md) are generated from the attribute classes
-(constructor parameters and their `@param` descriptions). Each sits between a `<!-- reference:… -->` line and a
+(constructor parameters and their `@param` descriptions, public constants and methods and the summaries of their
+docblocks; every one needs a description). Each sits between a `<!-- reference:… -->` line and a
 `<!-- /reference -->` line: do not edit it by hand. After changing an attribute, run:
 
 ```bash

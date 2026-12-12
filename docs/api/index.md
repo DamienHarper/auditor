@@ -270,13 +270,17 @@ final class User implements UserInterface
 ### Auditable
 
 <!-- reference:attribute DH\Auditor\Attribute\Auditable -->
-`#[Auditable]` · on a class
+`#[Auditable]` · `DH\Auditor\Attribute\Auditable` · on a class
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `enabled` | `bool` | `true` | With false, the entity stays configured but no audit entry is written for it |
 | `maxAge` | `?string` | `null` | ISO 8601 duration after which the entries can be pruned, e.g. "P1Y" |
 | `maxEntries` | `?int` | `null` | Number of most recent entries kept per object when pruning |
+
+| Constant / method | Description |
+|---|---|
+| `getRetentionPolicy(): DH\Auditor\Model\RetentionPolicy` | The retention policy of maxAge and maxEntries |
 <!-- /reference -->
 
 `maxAge` and `maxEntries` define an optional retention policy, applied by providers that support pruning
@@ -305,7 +309,7 @@ a positive integer.
 ### Ignore
 
 <!-- reference:attribute DH\Auditor\Attribute\Ignore -->
-`#[Ignore]` · on a class or a property · repeatable
+`#[Ignore]` · `DH\Auditor\Attribute\Ignore` · on a class or a property · repeatable
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
@@ -329,21 +333,29 @@ class User extends Model {}
 ### Security
 
 <!-- reference:attribute DH\Auditor\Attribute\Security -->
-`#[Security]` · on a class
+`#[Security]` · `DH\Auditor\Attribute\Security` · on a class
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `view` | `array<string>` | required | Roles allowed to read the entries (any one of them is enough), checked by the role checker |
+
+| Constant / method | Description |
+|---|---|
+| `VIEW_SCOPE = 'view'` | Scope of the roles allowed to read the entries (key of the roles, and scope given to the role checker) |
 <!-- /reference -->
 
 ### AuditRoot
 
 <!-- reference:attribute DH\Auditor\Attribute\AuditRoot -->
-`#[AuditRoot]` · on a class · repeatable
+`#[AuditRoot]` · `DH\Auditor\Attribute\AuditRoot` · on a class · repeatable
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `path` | `string` | required | Association properties from the audited entity to the root, separated by dots |
+
+| Constant / method | Description |
+|---|---|
+| `getSegments(): list<string>` | The association properties of the path, in order |
 <!-- /reference -->
 
 Indexes the audit entries of the entity under a root entity. See [Histories](../history.md).
@@ -351,7 +363,7 @@ Indexes the audit entries of the entity under a root entity. See [Histories](../
 ### DiffLabel
 
 <!-- reference:attribute DH\Auditor\Attribute\DiffLabel -->
-`#[DiffLabel]` · on a class or a property · repeatable
+`#[DiffLabel]` · `DH\Auditor\Attribute\DiffLabel` · on a class or a property · repeatable
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
@@ -386,11 +398,11 @@ As with `#[Ignore]`, the attribute can also be put on the class, repeated, with 
 ### Mask
 
 <!-- reference:attribute DH\Auditor\Attribute\Mask -->
-`#[Mask]` · on a class or a property · repeatable
+`#[Mask]` · `DH\Auditor\Attribute\Mask` · on a class or a property · repeatable
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `strategy` | `MaskStrategy` | `MaskStrategy::Hidden` | What is stored instead of the values: "***" or a keyed hash |
+| `strategy` | `DH\Auditor\Masking\MaskStrategy` | `MaskStrategy::Hidden` | What is stored instead of the values: "***" or a keyed hash |
 | `field` | `?string` | `null` | Name of the masked field, on a class only |
 <!-- /reference -->
 

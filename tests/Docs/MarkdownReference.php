@@ -12,20 +12,63 @@ namespace DH\Auditor\Tests\Docs;
  */
 final readonly class MarkdownReference
 {
-    private const string BLOCK = '/^(<!-- reference:(\S+)(?: (.+?))? -->\n).*?^(<!-- \/reference -->)$/ms';
+    private const string OPENING = '/^<!-- reference:(\S+)(?: (.+?))? -->$/';
+
+    private const string CLOSING = '<!-- /reference -->';
 
     /**
      * @param \Closure(string, string): string $render renders a block from its kind and its argument
      */
     public function __construct(private \Closure $render) {}
 
+    /**
+     * The Markdown with its blocks rewritten, its line endings as "\n". Lines in fenced code blocks are left alone.
+     *
+     * @throws \UnexpectedValueException when a block has no opening or no closing line
+     */
     public function update(string $markdown): string
     {
-        return (string) preg_replace_callback(
-            self::BLOCK,
-            fn (array $match): string => $match[1].mb_rtrim(($this->render)($match[2], $match[3]))."\n".$match[4],
-            $markdown,
-        );
+        $lines = [];
+        $block = null;
+        $fence = null;
+        foreach (explode("\n", self::normalize($markdown)) as $number => $line) {
+            if (null === $block && 1 === preg_match('/^(`{3,}|~{3,})/', $line, $marker)) {
+                if (null === $fence) {
+                    $fence = $marker[1];
+                } elseif (str_starts_with($line, $fence)) {
+                    $fence = null;
+                }
+            }
+
+            $opening = null === $fence && 1 === preg_match(self::OPENING, $line, $match);
+            $closing = null === $fence && self::CLOSING === $line;
+            if ($opening && null !== $block) {
+                throw new \UnexpectedValueException(\sprintf('The block opened on line %d has no "%s" line.', $block, self::CLOSING));
+            }
+
+            if ($closing) {
+                if (null === $block) {
+                    throw new \UnexpectedValueException(\sprintf('The "%s" line %d closes no block.', self::CLOSING, $number + 1));
+                }
+
+                $block = null;
+            }
+
+            if (null === $block) {
+                $lines[] = $line;
+            }
+
+            if ($opening) {
+                $block = $number + 1;
+                $lines[] = mb_rtrim(($this->render)($match[1], $match[2] ?? ''));
+            }
+        }
+
+        if (null !== $block) {
+            throw new \UnexpectedValueException(\sprintf('The block opened on line %d has no "%s" line.', $block, self::CLOSING));
+        }
+
+        return implode("\n", $lines);
     }
 
     /**
@@ -45,8 +88,15 @@ final readonly class MarkdownReference
             }
 
             $markdown = (string) file_get_contents($file->getPathname());
-            $updated = $this->update($markdown);
-            if ($updated === $markdown) {
+
+            try {
+                $updated = $this->update($markdown);
+            } catch (\Throwable $throwable) {
+                throw new \RuntimeException($file->getPathname().': '.$throwable->getMessage(), 0, $throwable);
+            }
+
+            // Line endings alone do not make a file outdated
+            if ($updated === self::normalize($markdown)) {
                 continue;
             }
 
@@ -59,5 +109,10 @@ final readonly class MarkdownReference
         sort($outdated);
 
         return $outdated;
+    }
+
+    private static function normalize(string $markdown): string
+    {
+        return str_replace("\r\n", "\n", $markdown);
     }
 }

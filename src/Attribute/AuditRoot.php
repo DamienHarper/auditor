@@ -32,6 +32,8 @@ final readonly class AuditRoot
     }
 
     /**
+     * The association properties of the path, in order.
+     *
      * @return list<string>
      */
     public function getSegments(): array
