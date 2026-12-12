@@ -1,0 +1,137 @@
+[
+  {
+    "type": "doc",
+    "id": "index",
+    "label": "Introduction"
+  },
+  {
+    "type": "category",
+    "label": "Getting started",
+    "items": [
+      "getting-started/which-packages",
+      "getting-started/installation",
+      "getting-started/quick-start",
+      "getting-started/coming-from-doctrine-audit-bundle"
+    ]
+  },
+  {
+    "type": "category",
+    "label": "Concepts",
+    "items": [
+      {
+        "type": "doc",
+        "id": "concepts/entries",
+        "label": "Audit entries"
+      },
+      {
+        "type": "doc",
+        "id": "history",
+        "label": "Histories"
+      },
+      {
+        "type": "doc",
+        "id": "configuration/blame-context",
+        "label": "Blame context"
+      },
+      {
+        "type": "doc",
+        "id": "concepts/masking",
+        "label": "Masking"
+      },
+      {
+        "type": "doc",
+        "id": "querying/index",
+        "label": "Reading audits"
+      }
+    ]
+  },
+  {
+    "type": "category",
+    "label": "Guides",
+    "items": [
+      {
+        "type": "doc",
+        "id": "configuration/user-provider",
+        "label": "User provider"
+      },
+      {
+        "type": "doc",
+        "id": "configuration/security-provider",
+        "label": "Security provider"
+      },
+      {
+        "type": "doc",
+        "id": "configuration/role-checker",
+        "label": "Role checker"
+      },
+      {
+        "type": "doc",
+        "id": "extra-data",
+        "label": "Extra data"
+      },
+      {
+        "type": "doc",
+        "id": "providers/custom-provider",
+        "label": "Building a provider"
+      },
+      {
+        "type": "doc",
+        "id": "common-mistakes",
+        "label": "Common mistakes"
+      }
+    ]
+  },
+  {
+    "type": "category",
+    "label": "Reference",
+    "items": [
+      {
+        "type": "doc",
+        "id": "configuration/index",
+        "label": "Configuration"
+      },
+      {
+        "type": "doc",
+        "id": "api/index",
+        "label": "API"
+      },
+      {
+        "type": "doc",
+        "id": "commands/index",
+        "label": "Console commands"
+      },
+      {
+        "type": "doc",
+        "id": "providers/doctrine/index",
+        "label": "Doctrine provider"
+      }
+    ]
+  },
+  {
+    "type": "category",
+    "label": "Upgrade",
+    "items": [
+      {
+        "type": "doc",
+        "id": "upgrade/index",
+        "label": "Overview"
+      },
+      {
+        "type": "doc",
+        "id": "upgrade/v5",
+        "label": "To 5.0"
+      },
+      {
+        "type": "doc",
+        "id": "upgrade/v4",
+        "label": "To 4.0"
+      },
+      {
+        "type": "doc",
+        "id": "upgrade/v3",
+        "label": "To 3.0"
+      }
+    ]
+  },
+  "contributing"
+]

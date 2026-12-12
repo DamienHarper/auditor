@@ -141,6 +141,8 @@ Database support depends on the provider used. Via **DoctrineProvider**:
 
 - [Installation Guide](getting-started/installation.md)
 - [Quick Start](getting-started/quick-start.md)
+- [Audit entries](concepts/entries.md): what an entry records
+- [Masking sensitive fields](concepts/masking.md)
 - [Configuration Reference](configuration/index.md)
 - [DoctrineProvider](providers/doctrine/index.md)
 - [Building a Custom Provider](providers/custom-provider.md)
