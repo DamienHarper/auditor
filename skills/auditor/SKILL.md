@@ -145,7 +145,11 @@ Readers come from the provider (Doctrine: `DH\Auditor\Provider\Doctrine\Persiste
 `createQuery()`, `createRootQuery()`). Provider-agnostic code uses the core contract
 `DH\Auditor\Reader\AuditReaderInterface` instead: `getReadableEntities()` and
 `find(EntryCriteria $criteria, int $limit, ?string $after): EntryPage` (most recent first, cursor in
-`$page->nextCursor`, last transaction kept whole). Both return `Entry` objects:
+`$page->nextCursor`, last transaction kept whole). `EntryCriteria` also takes `origins`, `anonymous`,
+`impersonated` / `impersonatorId`, `fieldValues` (`new FieldValue('status', 'cancelled', ValueSide::New)`) and
+`extraData` (auditor 5.2). A reader that also implements `AuditStatisticsInterface` counts with the same criteria:
+`count()` (an `EntryCount`: entries, actions, per entity) and `countActionsByDay()` (actions by `Y-m-d` day).
+The provider readers and `find()` return `Entry` objects:
 
 ```php
 $entry->id;              // ?int
