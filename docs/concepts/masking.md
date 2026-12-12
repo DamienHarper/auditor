@@ -68,7 +68,7 @@ $hash = new Masker($secret)->mask(MaskStrategy::KeyedHash, 'ada@example.com');
 // then filter the entries whose diffs hold $hash, with the JSON filters of the provider
 ```
 
-## 🗝️ The mask secret
+## 🔑 The mask secret
 
 `MaskStrategy::KeyedHash` needs the `mask_secret` option of the provider (at least 32 bytes with Doctrine). Keep it
 out of the code (an environment variable) and out of the audit database. Without it, a class with a keyed hash mask

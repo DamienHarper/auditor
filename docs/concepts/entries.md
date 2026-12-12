@@ -29,7 +29,7 @@ Every entry has:
 | `blame_id`, `blame` | `$entry->userId`, `$entry->blame` | Who made the change, from where (see below) |
 | `created_at` | `$entry->createdAt` | When, in the timezone of the configuration (UTC by default) |
 
-## 🔁 Operations
+## 🔄 Operations
 
 | `type` | Written when | Diffs |
 |---|---|---|
@@ -49,7 +49,7 @@ if (TransactionType::UPDATE === $entry->type) {
 }
 ```
 
-## 🧾 The diffs envelope
+## 📝 The diffs envelope
 
 In schema v2, the `diffs` column holds a JSON envelope. `source` describes the object at the time of the change
 (identifier, class, label, table); `changes` holds an `old` / `new` pair per field:
