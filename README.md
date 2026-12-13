@@ -23,6 +23,7 @@ and the audit entry model, and providers do the change tracking and the storage.
 | Laravel                              | `composer require damienharper/auditor-laravel`             | auditor + Eloquent provider + configuration + viewer |
 | Eloquent without Laravel             | `composer require damienharper/auditor-eloquent-provider`   | auditor + Eloquent provider                         |
 | Another persistence layer            | `composer require damienharper/auditor`                     | the core only: [write your own provider](docs/providers/custom-provider.md) |
+| An AI assistant reading the audit log | `composer require damienharper/auditor-mcp`                | read-only [MCP server](https://github.com/DamienHarper/auditor-mcp), exposed by auditor-bundle and auditor-laravel |
 
 | Line | auditor | auditor-doctrine-provider | auditor-bundle | auditor-eloquent-provider | auditor-laravel | Status |
 |:-----|:--------|:--------------------------|:---------------|:--------------------------|:----------------|:-------|
