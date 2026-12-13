@@ -10,19 +10,20 @@ use Symfony\Contracts\EventDispatcher\Event;
 abstract class AuditEvent extends Event
 {
     /**
-     * Required keys that every audit payload must contain (mirrors the audit table schema).
+     * Required keys that every audit payload must contain (mirrors the audit table schema),
+     * as array keys so that one array_diff_key() checks them all.
      */
     private const array REQUIRED_PAYLOAD_KEYS = [
-        'type',
-        'object_id',
-        'discriminator',
-        'schema_version',
-        'transaction_id',
-        'diffs',
-        'extra_data',
-        'blame_id',
-        'blame',
-        'created_at',
+        'type' => true,
+        'object_id' => true,
+        'discriminator' => true,
+        'schema_version' => true,
+        'transaction_id' => true,
+        'diffs' => true,
+        'extra_data' => true,
+        'blame_id' => true,
+        'blame' => true,
+        'created_at' => true,
     ];
 
     private array $payload;
@@ -58,7 +59,7 @@ abstract class AuditEvent extends Event
 
     private function isValidPayload(array $payload): bool
     {
-        return array_all(self::REQUIRED_PAYLOAD_KEYS, static fn (string $key): bool => \array_key_exists($key, $payload));
+        return [] === array_diff_key(self::REQUIRED_PAYLOAD_KEYS, $payload);
     }
 
     /**
