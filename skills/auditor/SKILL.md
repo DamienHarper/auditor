@@ -28,6 +28,7 @@ or query them: **providers** do.
 | `damienharper/auditor-bundle` | 8.x | Symfony integration and viewer |
 | `damienharper/auditor-eloquent-provider` | 1.x | Eloquent ORM change detection, audit tables, `Reader` (auditor >= 5.1) |
 | `damienharper/auditor-laravel` | 1.x | Laravel 13 integration and viewer (auditor >= 5.1) |
+| `damienharper/auditor-mcp` | 1.x | Read-only MCP server of the audit log, exposed by auditor-bundle and auditor-laravel (auditor >= 5.2) |
 
 Requirements of 5.x: PHP >= 8.4, Symfony components >= 8.1. 4.x is maintained for bug and security fixes only.
 Check `composer.lock` before assuming which line the project uses: 4.x has no `transactionId`, no `blame` array,
