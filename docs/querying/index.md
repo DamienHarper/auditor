@@ -42,6 +42,11 @@ if ($page->hasMore()) {
 | `changedFields` | Fields changed by the entries (may need storage support) |
 | `transactionId` | Entries of one transaction |
 | `since` / `until` | Creation date, `since` inclusive, `until` exclusive |
+| `origins` | Where the changes came from (`BlameOrigin` values: `http`, `console`, `messenger`, `system`) |
+| `anonymous` | Only the entries made without user |
+| `impersonated`, `impersonatorId` | Only the entries made while a user impersonated another one, by anyone or by that impersonator |
+| `fieldValues` | Entries that changed a field from or to a value: `new FieldValue('status', 'cancelled')`, `new FieldValue('total', 42, ValueSide::Old)` |
+| `extraData` | Entries whose extra data hold these values, by key (`['route' => 'app_order', 'user.role' => 'admin']`) |
 
 - Pages are read by cursor (`nextCursor`), most recent first. A page is extended past `limit`
   to keep its last transaction whole.
@@ -50,8 +55,40 @@ if ($page->hasMore()) {
 - The criteria are checked when they are built: contradictory or empty values (an empty string, an
   object id with several entities, root paths with only the root class…) throw an
   `InvalidArgumentException`, and so does a `limit` lower than 1.
+- Criteria on the content of the JSON columns (`changedFields`, impersonation, `fieldValues`,
+  `extraData`) need a storage that supports JSON search. A `FieldValue` compares the raw value of a
+  `#[DiffLabel]` field and the id of a to-one association, as text (`42` matches `42` and `"42"`; `true`
+  also matches `1`, the raw value of a boolean column); a `#[Mask]` field only matches its masked value. A
+  `FieldValue` cannot hold `NAN` nor `INF`, nor `null` (find the changes of a field with `changedFields`). An
+  `extraData` key cannot be made of digits only nor hold double quotes, backslashes or brackets.
+- `origins`, `anonymous`, impersonation, `fieldValues` and `extraData` require `damienharper/auditor` 5.2.
 - Requires `damienharper/auditor` 5.1. The `Reader` of `auditor-doctrine-provider` implements it
   from its first release that requires auditor 5.1.
+
+### Counting (`AuditStatisticsInterface`)
+
+A reader that can count without reading every entry also implements `AuditStatisticsInterface`
+(auditor 5.2), with the same criteria and access rules:
+
+```php
+use DH\Auditor\Reader\AuditStatisticsInterface;
+use DH\Auditor\Reader\EntryCriteria;
+
+if ($reader instanceof AuditStatisticsInterface) {
+    $criteria = new EntryCriteria(entities: [Post::class], since: new \DateTimeImmutable('-30 days'));
+
+    $count = $reader->count($criteria);
+    $count->entries;                      // entries
+    $count->actions;                      // actions (transactions), each counted once
+    $count->entities[Post::class];        // ['entries' => …, 'actions' => …]
+
+    $reader->countActionsByDay($criteria); // ['2026-12-01' => 4, '2026-12-03' => 1, …]
+}
+```
+
+An action that wrote the entries of several entities counts once in `actions` and once for each of
+these entities in `entities`. Days are those of the audit log timezone; an action whose entries span
+midnight counts on each of its days.
 
 ## What providers typically offer
 

@@ -28,6 +28,7 @@ or query them: **providers** do.
 | `damienharper/auditor-bundle` | 8.x | Symfony integration and viewer |
 | `damienharper/auditor-eloquent-provider` | 1.x | Eloquent ORM change detection, audit tables, `Reader` (auditor >= 5.1) |
 | `damienharper/auditor-laravel` | 1.x | Laravel 13 integration and viewer (auditor >= 5.1) |
+| `damienharper/auditor-mcp` | 1.x | Read-only MCP server of the audit log, exposed by auditor-bundle and auditor-laravel (auditor >= 5.2) |
 
 Requirements of 5.x: PHP >= 8.4, Symfony components >= 8.1. 4.x is maintained for bug and security fixes only.
 Check `composer.lock` before assuming which line the project uses: 4.x has no `transactionId`, no `blame` array,
@@ -145,7 +146,11 @@ Readers come from the provider (Doctrine: `DH\Auditor\Provider\Doctrine\Persiste
 `createQuery()`, `createRootQuery()`). Provider-agnostic code uses the core contract
 `DH\Auditor\Reader\AuditReaderInterface` instead: `getReadableEntities()` and
 `find(EntryCriteria $criteria, int $limit, ?string $after): EntryPage` (most recent first, cursor in
-`$page->nextCursor`, last transaction kept whole). Both return `Entry` objects:
+`$page->nextCursor`, last transaction kept whole). `EntryCriteria` also takes `origins`, `anonymous`,
+`impersonated` / `impersonatorId`, `fieldValues` (`new FieldValue('status', 'cancelled', ValueSide::New)`) and
+`extraData` (auditor 5.2). A reader that also implements `AuditStatisticsInterface` counts with the same criteria:
+`count()` (an `EntryCount`: entries, actions, per entity) and `countActionsByDay()` (actions by `Y-m-d` day).
+The provider readers and `find()` return `Entry` objects:
 
 ```php
 $entry->id;              // ?int
