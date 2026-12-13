@@ -35,6 +35,13 @@ class Transaction implements TransactionInterface
     private array $removed = [];
 
     /**
+     * Sources already in $removed: keeps remove() in constant time.
+     *
+     * @var null|\WeakMap<object, true>
+     */
+    private ?\WeakMap $removedSources = null;
+
+    /**
      * @var AssociateEventDto[]
      */
     private array $associated = [];
@@ -102,6 +109,7 @@ class Transaction implements TransactionInterface
         $this->inserted = [];
         $this->updated = [];
         $this->removed = [];
+        $this->removedSources = null;
         $this->associated = [];
         $this->dissociated = [];
     }
@@ -122,12 +130,12 @@ class Transaction implements TransactionInterface
         // both from TransactionHydrator::hydrateWithScheduledDeletions() and from
         // DoctrineSubscriber::postSoftDelete(), depending on listener registration order.
         // @see https://github.com/DamienHarper/auditor/issues/296
-        foreach ($this->removed as $dto) {
-            if ($dto->source === $source) {
-                return;
-            }
+        $this->removedSources ??= new \WeakMap();
+        if (isset($this->removedSources[$source])) {
+            return;
         }
 
+        $this->removedSources[$source] = true;
         $this->removed[] = new RemoveEventDto($source, $id);
     }
 

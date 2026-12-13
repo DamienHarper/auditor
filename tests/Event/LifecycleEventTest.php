@@ -8,6 +8,7 @@ use DH\Auditor\Event\LifecycleEvent;
 use DH\Auditor\EventSubscriber\AuditEventSubscriber;
 use DH\Auditor\Exception\InvalidArgumentException;
 use DH\Auditor\Tests\Traits\AuditorTrait;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Small;
 use PHPUnit\Framework\TestCase;
 
@@ -60,6 +61,47 @@ final class LifecycleEventTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
         new LifecycleEvent(['invalid payload']);
+    }
+
+    #[DataProvider('provideRequiredKeyCases')]
+    public function testPayloadWithoutARequiredKeyIsRejected(string $key): void
+    {
+        $payload = self::PAYLOAD;
+        unset($payload[$key]);
+
+        $this->expectException(InvalidArgumentException::class);
+        new LifecycleEvent($payload);
+    }
+
+    #[DataProvider('provideRequiredKeyCases')]
+    public function testSetPayloadWithoutARequiredKeyIsRejected(string $key): void
+    {
+        $event = new LifecycleEvent(self::PAYLOAD);
+        $payload = self::PAYLOAD;
+        unset($payload[$key]);
+
+        $this->expectException(InvalidArgumentException::class);
+        $event->setPayload($payload);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function provideRequiredKeyCases(): iterable
+    {
+        // extra_data, blame and schema_version are given a default by the normalization
+        foreach (['type', 'object_id', 'discriminator', 'transaction_id', 'diffs', 'blame_id', 'created_at'] as $key) {
+            yield $key => [$key];
+        }
+    }
+
+    public function testRequiredKeysMayHoldNull(): void
+    {
+        $payload = array_map(static fn (mixed $value): null => null, self::PAYLOAD);
+
+        $event = new LifecycleEvent($payload);
+
+        $this->assertSame($payload, $event->getPayload());
     }
 
     public function testSetValidPayload(): void
