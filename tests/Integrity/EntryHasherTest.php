@@ -87,12 +87,6 @@ final class EntryHasherTest extends TestCase
 
         yield 'a "T" between the date and the time' => ['created_at', '2026-12-17T21:00:00'];
 
-        yield 'a timestamp with time zone in UTC' => ['created_at', '2026-12-17 21:00:00+00'];
-
-        yield 'a timestamp with time zone elsewhere' => ['created_at', '2026-12-17 22:00:00.000000+01:00'];
-
-        yield 'a "Z" offset' => ['created_at', '2026-12-17T21:00:00Z'];
-
         yield 'seven digits of fraction (SQL Server)' => ['created_at', '2026-12-17 21:00:00.0000000'];
     }
 
@@ -147,8 +141,6 @@ final class EntryHasherTest extends TestCase
         yield 'an empty object instead of an empty list' => ['extra_data', '{}'];
 
         yield 'an object with list-like keys instead of a list' => ['extra_data', '{"0":1,"1":2}'];
-
-        yield 'an integer beyond 64 bits' => ['extra_data', '[12345678901234567891,2]'];
     }
 
     public function testThePreviousHashIsPartOfTheHash(): void
@@ -211,6 +203,8 @@ final class EntryHasherTest extends TestCase
 
         yield 'a date that does not exist' => ['created_at', '2026-02-30 21:00:00', 'must be a date'];
 
+        yield 'a date with a time zone' => ['created_at', '2026-12-17 21:00:00+00', 'without time zone'];
+
         yield 'a fraction that a microsecond cannot hold' => ['created_at', '2026-12-17 21:00:00.0000001', 'must be a date'];
 
         yield 'a date of another type' => ['created_at', 1_734_469_200, 'must be a date'];
@@ -222,14 +216,22 @@ final class EntryHasherTest extends TestCase
         yield 'an object id that is not a string' => ['object_id', 4.2, 'must be a string'];
     }
 
-    public function testDistinctIntegersBeyond64BitsKeepDistinctHashes(): void
+    public function testKeysThatCannotBePropertiesAreRead(): void
     {
         $row = self::row();
-        $row['extra_data'] = '[12345678901234567890]';
-        $other = self::row();
-        $other['extra_data'] = '[12345678901234567891]';
+        $row['extra_data'] = '{"\u0000App\\\Foo\u0000bar":1,"a":{}}';
 
-        $this->assertNotSame(EntryHasher::hash($row, EntryHasher::GENESIS), EntryHasher::hash($other, EntryHasher::GENESIS));
+        $this->assertStringContainsString('"extra_data":{"\u0000App\\\Foo\u0000bar":1,"a":[]}', EntryHasher::canonicalize($row));
+    }
+
+    public function testIntegersBeyond64BitsAreFloats(): void
+    {
+        $row = self::row();
+        $row['extra_data'] = '[123456789012345678901234]';
+        $other = self::row();
+        $other['extra_data'] = '[1.2345678901234568e+23]';
+
+        $this->assertSame(EntryHasher::hash($row, EntryHasher::GENESIS), EntryHasher::hash($other, EntryHasher::GENESIS), 'As MySQL stores them.');
     }
 
     public function testFloatsDoNotDependOnSerializePrecision(): void

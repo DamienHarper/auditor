@@ -299,6 +299,15 @@ final class ChainVerifierTest extends TestCase
         $seal = new Checkpoint('user_audit', CheckpointKind::Seal, 3, $entries[2]['hash'], null, new \DateTimeImmutable('2026-12-17 21:00:00'));
 
         $this->assertFindings([[ViolationKind::BrokenCheckpointChain, null]], new ChainVerifier()->verify(self::TABLE, $entries, [$seal], $entries[2]['hash']));
+
+        // a copied checkpoint is not used otherwise: neither its seal nor the entry it names
+        $before = self::chain(3);
+        foreach ($before as $i => $entry) {
+            $before[$i]['hash'] = $before[$i]['previous_hash'] = null;
+        }
+
+        $copied = new Checkpoint('user_audit', CheckpointKind::Seal, 1, $entries[0]['hash'], null, new \DateTimeImmutable('2026-12-17 21:00:00'));
+        $this->assertFindings([[ViolationKind::BrokenCheckpointChain, null]], new ChainVerifier()->verify(self::TABLE, $before, [$copied]));
         $this->assertTrue(new ChainVerifier()->verify(mb_strtoupper(self::TABLE), $entries, [self::checkpoint(CheckpointKind::Seal, 3, $entries[2]['hash'], null)])->isValid(), 'Table names are compared without case.');
     }
 

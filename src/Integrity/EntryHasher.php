@@ -78,9 +78,9 @@ final class EntryHasher
      * - a missing column is null
      * - schema_version is an integer, the other plain columns are strings (or null)
      * - the JSON columns are decoded then encoded again, objects (empty ones included) sorted by key at every level,
-     *   lists kept in order, integers beyond 64 bits kept as their digits (a string)
-     * - created_at is read as a date and written "Y-m-d H:i:s.u"; a string without offset is read as is, with an offset
-     *   (or "Z") converted to UTC; digits beyond the microsecond must be zeros
+     *   lists kept in order (integers beyond 64 bits are floats, as JSON columns store them)
+     * - created_at is read as a date and written "Y-m-d H:i:s.u", without time zone conversion; a value with an offset
+     *   is refused, digits beyond the microsecond must be zeros
      * - encoded with JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_LINE_TERMINATORS (other control
      *   characters escaped, "\u001f" or "\n"), floats in their shortest round-trip form keeping a fractional part
      *   ("1.0", "0.1"), whatever the serialize_precision setting
@@ -230,8 +230,15 @@ final class EntryHasher
         }
 
         try {
-            return json_decode($value, false, 512, JSON_THROW_ON_ERROR | JSON_BIGINT_AS_STRING);
+            return json_decode($value, false, 512, JSON_THROW_ON_ERROR);
         } catch (\JsonException $jsonException) {
+            // a key PHP cannot hold as a property (one starting with a NUL byte, as (array) gives private
+            // properties): read as arrays, where only lists and objects of such keys can be told apart
+            $decoded = json_decode($value, true, 512);
+            if (null !== $decoded || 'null' === mb_trim($value)) {
+                return $decoded;
+            }
+
             throw new InvalidArgumentException(\sprintf('The "%s" column of an audit entry is not valid JSON: %s', $column, $jsonException->getMessage()), 0, $jsonException);
         }
     }
@@ -243,21 +250,15 @@ final class EntryHasher
         }
 
         // "Y-m-d H:i:s" (or a "T"), a fraction of any length (PostgreSQL drops its trailing zeros, SQL Server writes 7
-        // digits), an optional offset (a timestamp with time zone)
-        if (\is_string($value) && 1 === preg_match('/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(?:\.(\d{1,6})0*)?(Z|[+-]\d{2}(?::?\d{2})?)?$/D', mb_trim($value), $parts)) {
-            // without offset, read as is: the time zone given here only avoids a conversion
-            $utc = self::$utc ??= new \DateTimeZone('UTC');
-            $offset = $parts[4] ?? '';
-            $date = \DateTimeImmutable::createFromFormat(
-                '!Y-m-d H:i:s.u',
-                \sprintf('%s %s.%s', $parts[1], $parts[2], mb_str_pad($parts[3] ?? '', 6, '0')),
-                '' === $offset ? $utc : new \DateTimeZone('Z' === $offset ? 'UTC' : $offset),
-            );
+        // digits). No offset: the entries are written without time zone, a column with one would read them shifted.
+        if (\is_string($value) && 1 === preg_match('/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(?:\.(\d{1,6})0*)?$/D', mb_trim($value), $parts)) {
+            // read as is: the time zone given here only avoids a conversion
+            $date = \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s.u', \sprintf('%s %s.%s', $parts[1], $parts[2], mb_str_pad($parts[3] ?? '', 6, '0')), self::$utc ??= new \DateTimeZone('UTC'));
             if ($date instanceof \DateTimeImmutable && $parts[1].' '.$parts[2] === $date->format('Y-m-d H:i:s')) {
-                return $date->setTimezone($utc)->format('Y-m-d H:i:s.u');
+                return $date->format('Y-m-d H:i:s.u');
             }
         }
 
-        throw new InvalidArgumentException('The "created_at" column of an audit entry must be a date ("Y-m-d H:i:s", with an optional fraction and offset).');
+        throw new InvalidArgumentException('The "created_at" column of an audit entry must be a date without time zone ("Y-m-d H:i:s", with an optional fraction).');
     }
 }

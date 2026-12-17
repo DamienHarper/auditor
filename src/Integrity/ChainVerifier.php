@@ -36,15 +36,8 @@ final readonly class ChainVerifier
     {
         $report = new IntegrityReport($auditTable);
 
-        [$prunes, $redactions, $seals] = $this->checkCheckpoints($report, $auditTable, $checkpoints);
-
-        // A checkpoint only names chained entries: an entry from the first one it names on cannot be unchained.
-        $firstCheckpointedId = null;
-        foreach ($checkpoints as $checkpoint) {
-            if (null !== $checkpoint->entryId && (null === $firstCheckpointedId || $checkpoint->entryId < $firstCheckpointedId)) {
-                $firstCheckpointedId = $checkpoint->entryId;
-            }
-        }
+        // a checkpoint only names chained entries: an entry from the first one it names on cannot be unchained
+        [$prunes, $redactions, $seals, $firstCheckpointedId] = $this->checkCheckpoints($report, $auditTable, $checkpoints);
 
         $started = $from instanceof Checkpoint;
         $expected = $from?->entryHash;
@@ -139,11 +132,12 @@ final readonly class ChainVerifier
     }
 
     /**
-     * Checks the chain and the signatures of the checkpoints, and sorts them by kind.
+     * Checks the chain and the signatures of the checkpoints, and sorts those of the table by kind (a checkpoint of
+     * another table is reported, and otherwise ignored).
      *
      * @param list<Checkpoint> $checkpoints
      *
-     * @return array{list<Checkpoint>, array<int, list<array{string, mixed}>>, array<int, list<Checkpoint>>}
+     * @return array{list<Checkpoint>, array<int, list<array{string, mixed}>>, array<int, list<Checkpoint>>, ?int} prunes, redactions, seals, first entry id a checkpoint names
      */
     private function checkCheckpoints(IntegrityReport $report, string $auditTable, array $checkpoints): array
     {
@@ -152,10 +146,12 @@ final readonly class ChainVerifier
         $prunes = [];
         $redactions = [];
         $seals = [];
+        $firstEntryId = null;
 
         foreach ($checkpoints as $checkpoint) {
             ++$report->checkpoints;
-            if (mb_strtolower($checkpoint->auditTable) !== mb_strtolower($auditTable)) {
+            $ofTable = mb_strtolower($checkpoint->auditTable) === mb_strtolower($auditTable);
+            if (!$ofTable) {
                 $report->add(new Violation(ViolationKind::BrokenCheckpointChain, \sprintf('Checkpoint #%s belongs to the audit table "%s": checkpoints were copied from another table.', $checkpoint->id ?? '?', $checkpoint->auditTable), checkpointId: $checkpoint->id));
             }
 
@@ -178,6 +174,14 @@ final readonly class ChainVerifier
                 }
             }
 
+            if (!$ofTable) {
+                continue;
+            }
+
+            if (null !== $checkpoint->entryId && (null === $firstEntryId || $checkpoint->entryId < $firstEntryId)) {
+                $firstEntryId = $checkpoint->entryId;
+            }
+
             match ($checkpoint->kind) {
                 CheckpointKind::Prune => $prunes[] = $checkpoint,
                 CheckpointKind::Redaction => null === $checkpoint->entryId ?: $redactions[$checkpoint->entryId][] = [$checkpoint->entryHash, $checkpoint->data['redacted_hash'] ?? null],
@@ -189,7 +193,7 @@ final readonly class ChainVerifier
             $report->add(new Violation(ViolationKind::UnverifiedCheckpoints, 'No verify key is configured: the signatures of the checkpoints were not checked.'));
         }
 
-        return [$prunes, $redactions, $seals];
+        return [$prunes, $redactions, $seals, $firstEntryId];
     }
 
     /**

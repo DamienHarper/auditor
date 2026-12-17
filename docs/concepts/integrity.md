@@ -91,11 +91,12 @@ from a row, in any language. Version `1`:
    `blame_id`, `blame`, `created_at` (a missing column is `null`), plus `"v": 1`.
 2. `schema_version` is an integer; `type`, `object_id`, `discriminator`, `transaction_id` and `blame_id` are strings.
 3. `diffs`, `extra_data` and `blame` are decoded from JSON; the keys of every object are sorted (byte order), at every
-   level; lists keep their order. An object stays an object, even empty (`{}` is not `[]`) or with keys `"0"`, `"1"`…;
-   an integer beyond 64 bits is kept as its digits, a JSON string.
-4. `created_at` is written `Y-m-d H:i:s.u` (six digits of microseconds). A value without offset is taken as is (no time
-   zone conversion); a value with an offset (`+01:00`, `+00`, `Z`) is converted to UTC. `T` may separate the date and
-   the time, and digits beyond the microsecond must be zeros.
+   level; lists keep their order. An object stays an object, even empty (`{}` is not `[]`) or with keys `"0"`, `"1"`…
+   (except an object with a key starting with a NUL byte, read as a PHP array); an integer beyond 64 bits is a float,
+   as JSON columns store it.
+4. `created_at` is written `Y-m-d H:i:s.u` (six digits of microseconds), without time zone conversion: a value with an
+   offset is refused (the column must not hold a time zone). `T` may separate the date and the time, and digits beyond
+   the microsecond must be zeros.
 5. Encode the whole as a JSON object, keys sorted, without escaping slashes, non-ASCII characters nor U+2028 / U+2029
    (other control characters are escaped as JSON requires: `\n`, `\u0001`), floats in their shortest form that reads
    back the same and keeping their fractional part (`1.0`, `0.1`).
