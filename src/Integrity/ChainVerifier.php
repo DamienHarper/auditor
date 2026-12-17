@@ -1,0 +1,208 @@
+<?php
+
+declare(strict_types=1);
+
+namespace DH\Auditor\Integrity;
+
+use DH\Auditor\Exception\InvalidArgumentException;
+use DH\Auditor\Tests\Integrity\ChainVerifierTest;
+
+/**
+ * Verifies the chain of an audit table and its checkpoints, whatever the provider that wrote them.
+ *
+ * The provider gives the entries in id order (with their "id", "hash" and "previous_hash" columns), the checkpoints of
+ * the table in the order they were written, and the hash its chain head holds. Every entry is checked once, without
+ * keeping the entries in memory.
+ *
+ * @see ChainVerifierTest
+ */
+final readonly class ChainVerifier
+{
+    /**
+     * @param null|CheckpointSigner $signer verifies the signatures of the checkpoints; null when no verify key is set
+     */
+    public function __construct(private ?CheckpointSigner $signer = null) {}
+
+    /**
+     * @param iterable<array<string, mixed>> $entries     entries of the table, in id order (from the one after $from)
+     * @param list<Checkpoint>               $checkpoints every checkpoint of the table, in the order they were written
+     * @param null|string                    $head        hash held by the chain head of the table, null not to check it
+     * @param null|Checkpoint                $from        seal from which to verify: the entries given follow it
+     */
+    public function verify(string $auditTable, iterable $entries, array $checkpoints = [], ?string $head = null, ?Checkpoint $from = null): IntegrityReport
+    {
+        $report = new IntegrityReport($auditTable);
+
+        [$prunes, $redactions, $seals] = $this->checkCheckpoints($report, $checkpoints);
+
+        $started = $from instanceof Checkpoint;
+        $expected = $from?->entryHash;
+        $lastHash = $from?->entryHash;
+        $firstEntryId = null;
+        $sealSeen = [];
+
+        foreach ($entries as $entry) {
+            $id = is_numeric($entry['id'] ?? null) ? (int) $entry['id'] : null;
+            $hash = \is_string($entry['hash'] ?? null) ? mb_trim($entry['hash']) : '';
+            $previous = \is_string($entry['previous_hash'] ?? null) ? mb_trim($entry['previous_hash']) : '';
+
+            if ('' === $hash && '' === $previous && !$started) {
+                ++$report->entriesBeforeActivation;
+
+                continue;
+            }
+
+            if (!EntryHasher::isHash($hash) || !EntryHasher::isHash($previous)) {
+                $report->add(new Violation(ViolationKind::UnchainedEntry, \sprintf('Entry #%s has no readable hash although the chain had started.', $id ?? '?'), $id));
+                $started = true;
+                $expected = null;
+
+                continue;
+            }
+
+            if (!$started) {
+                if (EntryHasher::GENESIS !== $previous && !$this->startsAfterPrune($prunes, $previous, $id)) {
+                    $report->add(new Violation(ViolationKind::BrokenLink, \sprintf('The chain starts at entry #%s, which follows neither the start of the chain nor a prune checkpoint: entries were deleted.', $id ?? '?'), $id));
+                }
+
+                $started = true;
+            } elseif (null !== $expected && $previous !== $expected) {
+                $report->add(new Violation(ViolationKind::BrokenLink, \sprintf('Entry #%s does not follow the entry before it: entries were deleted, inserted or reordered.', $id ?? '?'), $id));
+            }
+
+            try {
+                $computed = EntryHasher::hash($entry, $previous);
+            } catch (InvalidArgumentException $invalidArgumentException) {
+                $computed = null;
+                $report->add(new Violation(ViolationKind::ModifiedEntry, \sprintf('Entry #%s cannot be read: %s', $id ?? '?', $invalidArgumentException->getMessage()), $id));
+            }
+
+            if (null !== $computed && $computed !== $hash) {
+                if (\in_array([$hash, $computed], $redactions[$id ?? -1] ?? [], true)) {
+                    ++$report->redactedEntries;
+                } else {
+                    $report->add(new Violation(ViolationKind::ModifiedEntry, \sprintf('Entry #%s was modified: its content no longer gives its hash.', $id ?? '?'), $id));
+                }
+            }
+
+            foreach (null === $id ? [] : $seals[$id] ?? [] as $seal) {
+                $sealSeen[spl_object_id($seal)] = true;
+                if ($seal->entryHash !== $hash) {
+                    $report->add(new Violation(ViolationKind::CheckpointMismatch, \sprintf('Checkpoint #%s sealed entry #%d with another hash: the entry or the checkpoint was modified.', $seal->id ?? '?', $id), $id, $seal->id));
+                }
+            }
+
+            $firstEntryId ??= $id;
+            $expected = $hash;
+            $lastHash = $hash;
+            $report->lastEntryId = $id;
+            ++$report->entries;
+        }
+
+        if ($report->entriesBeforeActivation > 0) {
+            $report->add(new Violation(ViolationKind::EntriesBeforeActivation, \sprintf('%d entries were written before integrity was enabled: they are not part of the chain.', $report->entriesBeforeActivation)));
+        }
+
+        foreach ($seals as $entryId => $tableSeals) {
+            foreach ($tableSeals as $seal) {
+                if (isset($sealSeen[spl_object_id($seal)]) || $this->isBefore($seal, $from) || $this->isPruned($prunes, $seal, $firstEntryId)) {
+                    continue;
+                }
+
+                $report->add(new Violation(ViolationKind::CheckpointMismatch, \sprintf('Checkpoint #%s sealed entry #%d, which is missing: entries were deleted.', $seal->id ?? '?', $entryId), $entryId, $seal->id));
+            }
+        }
+
+        // Without entries, the chain ends where the last prune left it.
+        $lastHash ??= [] === $prunes ? EntryHasher::GENESIS : $prunes[array_key_last($prunes)]->entryHash;
+        $report->lastHash = $lastHash;
+        if (null !== $head && mb_trim($head) !== $lastHash) {
+            $report->add(new Violation(ViolationKind::HeadMismatch, 'The chain does not end with the hash of its head: entries at its end were deleted, or the head was modified.'));
+        }
+
+        return $report;
+    }
+
+    /**
+     * Checks the chain and the signatures of the checkpoints, and sorts them by kind.
+     *
+     * @param list<Checkpoint> $checkpoints
+     *
+     * @return array{list<Checkpoint>, array<int, list<array{string, mixed}>>, array<int, list<Checkpoint>>}
+     */
+    private function checkCheckpoints(IntegrityReport $report, array $checkpoints): array
+    {
+        $canVerify = $this->signer instanceof CheckpointSigner && $this->signer->canVerify();
+        $previousHash = null;
+        $prunes = [];
+        $redactions = [];
+        $seals = [];
+
+        foreach ($checkpoints as $checkpoint) {
+            ++$report->checkpoints;
+            if ($checkpoint->previousHash !== $previousHash) {
+                $report->add(new Violation(ViolationKind::BrokenCheckpointChain, \sprintf('Checkpoint #%s does not follow the checkpoint before it: checkpoints were deleted or modified.', $checkpoint->id ?? '?'), checkpointId: $checkpoint->id));
+            }
+
+            $previousHash = $checkpoint->hash();
+
+            if ($canVerify) {
+                \assert($this->signer instanceof CheckpointSigner);
+                $violation = match ($this->signer->verify($checkpoint)) {
+                    SignatureStatus::Valid => null,
+                    SignatureStatus::Invalid => new Violation(ViolationKind::InvalidSignature, \sprintf('The signature of checkpoint #%s is invalid: the checkpoint was modified.', $checkpoint->id ?? '?'), checkpointId: $checkpoint->id),
+                    SignatureStatus::UnknownKey => new Violation(ViolationKind::UnknownKey, \sprintf('Checkpoint #%s is signed with key "%s", which is not a verify key.', $checkpoint->id ?? '?', $checkpoint->keyId ?? ''), checkpointId: $checkpoint->id),
+                    SignatureStatus::Unsigned => new Violation(ViolationKind::UnsignedCheckpoint, \sprintf('Checkpoint #%s is not signed.', $checkpoint->id ?? '?'), checkpointId: $checkpoint->id),
+                };
+                if ($violation instanceof Violation) {
+                    $report->add($violation);
+                }
+            }
+
+            match ($checkpoint->kind) {
+                CheckpointKind::Prune => $prunes[] = $checkpoint,
+                CheckpointKind::Redaction => null === $checkpoint->entryId ?: $redactions[$checkpoint->entryId][] = [$checkpoint->entryHash, $checkpoint->data['redacted_hash'] ?? null],
+                CheckpointKind::Seal => null === $checkpoint->entryId ?: $seals[$checkpoint->entryId][] = $checkpoint,
+            };
+        }
+
+        if (!$canVerify && [] !== $checkpoints) {
+            $report->add(new Violation(ViolationKind::UnverifiedCheckpoints, 'No verify key is configured: the signatures of the checkpoints were not checked.'));
+        }
+
+        return [$prunes, $redactions, $seals];
+    }
+
+    /**
+     * @param list<Checkpoint> $prunes
+     */
+    private function startsAfterPrune(array $prunes, string $previousHash, ?int $entryId): bool
+    {
+        return array_any($prunes, static fn (Checkpoint $prune): bool => $prune->entryHash === $previousHash && (null === $prune->entryId || $prune->entryId === $entryId));
+    }
+
+    private function isBefore(Checkpoint $seal, ?Checkpoint $from): bool
+    {
+        return $from instanceof Checkpoint && null !== $from->entryId && null !== $seal->entryId && $seal->entryId <= $from->entryId;
+    }
+
+    /**
+     * Whether a prune written after $seal removed its entry.
+     *
+     * @param list<Checkpoint> $prunes
+     */
+    private function isPruned(array $prunes, Checkpoint $seal, ?int $firstEntryId): bool
+    {
+        foreach ($prunes as $prune) {
+            if (null !== $seal->id && null !== $prune->id && $prune->id < $seal->id) {
+                continue;
+            }
+
+            if (null === $prune->entryId || (null !== $seal->entryId && $seal->entryId < $prune->entryId && (null === $firstEntryId || $seal->entryId < $firstEntryId))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}

@@ -1,0 +1,351 @@
+<?php
+
+declare(strict_types=1);
+
+namespace DH\Auditor\Tests\Integrity;
+
+use DH\Auditor\Integrity\ChainVerifier;
+use DH\Auditor\Integrity\Checkpoint;
+use DH\Auditor\Integrity\CheckpointKind;
+use DH\Auditor\Integrity\CheckpointSigner;
+use DH\Auditor\Integrity\EntryHasher;
+use DH\Auditor\Integrity\IntegrityReport;
+use DH\Auditor\Integrity\KeyPair;
+use DH\Auditor\Integrity\Violation;
+use DH\Auditor\Integrity\ViolationKind;
+use PHPUnit\Framework\Attributes\RequiresPhpExtension;
+use PHPUnit\Framework\Attributes\Small;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * @internal
+ */
+#[Small]
+final class ChainVerifierTest extends TestCase
+{
+    private const string TABLE = 'post_audit';
+
+    public function testAnIntactChainIsValid(): void
+    {
+        $entries = self::chain(5);
+
+        $report = new ChainVerifier()->verify(self::TABLE, $entries, head: $entries[4]['hash']);
+
+        $this->assertTrue($report->isValid());
+        $this->assertSame(5, $report->entries);
+        $this->assertSame(5, $report->lastEntryId);
+        $this->assertSame($entries[4]['hash'], $report->lastHash);
+        $this->assertSame([], $report->getNotices());
+    }
+
+    public function testAnEmptyChainIsValid(): void
+    {
+        $report = new ChainVerifier()->verify(self::TABLE, [], head: EntryHasher::GENESIS);
+
+        $this->assertTrue($report->isValid());
+        $this->assertSame(0, $report->entries);
+        $this->assertSame(EntryHasher::GENESIS, $report->lastHash);
+    }
+
+    public function testAModifiedEntryIsFound(): void
+    {
+        $entries = self::chain(5);
+        $entries[2]['blame_id'] = '666';
+
+        $this->assertFindings([[ViolationKind::ModifiedEntry, 3]], new ChainVerifier()->verify(self::TABLE, $entries));
+    }
+
+    public function testAModifiedEntryWithItsHashComputedAgainBreaksTheNextLink(): void
+    {
+        $entries = self::chain(5);
+        $entries[2]['blame_id'] = '666';
+        $entries[2]['hash'] = EntryHasher::hash($entries[2], $entries[2]['previous_hash']);
+
+        $this->assertFindings([[ViolationKind::BrokenLink, 4]], new ChainVerifier()->verify(self::TABLE, $entries));
+    }
+
+    public function testADeletedEntryBreaksTheLink(): void
+    {
+        $entries = self::chain(5);
+        unset($entries[2]);
+
+        $this->assertFindings([[ViolationKind::BrokenLink, 4]], new ChainVerifier()->verify(self::TABLE, $entries));
+    }
+
+    public function testReorderedEntriesBreakTheLinks(): void
+    {
+        $entries = self::chain(4);
+        [$entries[1], $entries[2]] = [$entries[2], $entries[1]];
+
+        $this->assertFindings([[ViolationKind::BrokenLink, 3], [ViolationKind::BrokenLink, 2], [ViolationKind::BrokenLink, 4]], new ChainVerifier()->verify(self::TABLE, $entries));
+    }
+
+    public function testDeletedLastEntriesAreFoundByTheHead(): void
+    {
+        $entries = self::chain(5);
+        $head = $entries[4]['hash'];
+        unset($entries[4], $entries[3]);
+
+        $this->assertFindings([[ViolationKind::HeadMismatch, null]], new ChainVerifier()->verify(self::TABLE, $entries, head: $head));
+    }
+
+    public function testAnEntryWrittenAroundTheChainIsFound(): void
+    {
+        $entries = self::chain(3);
+        array_splice($entries, 2, 0, [['id' => 10, 'hash' => null, 'previous_hash' => null] + EntryHasherTest::row()]);
+
+        $report = new ChainVerifier()->verify(self::TABLE, $entries);
+
+        $this->assertFindings([[ViolationKind::UnchainedEntry, 10]], $report);
+    }
+
+    public function testAnUnreadableHashIsFound(): void
+    {
+        $entries = self::chain(3);
+        $entries[1]['hash'] = 'garbage';
+
+        $this->assertFindings([[ViolationKind::UnchainedEntry, 2]], new ChainVerifier()->verify(self::TABLE, $entries));
+    }
+
+    public function testAnUnreadableEntryIsReported(): void
+    {
+        $entries = self::chain(3);
+        $entries[1]['diffs'] = '{"broken';
+
+        $report = new ChainVerifier()->verify(self::TABLE, $entries);
+
+        $this->assertFindings([[ViolationKind::ModifiedEntry, 2]], $report);
+        $this->assertStringContainsString('cannot be read', $report->getViolations()[0]->message);
+    }
+
+    public function testEntriesWrittenBeforeActivationAreANotice(): void
+    {
+        $before = ['id' => 1, 'hash' => null, 'previous_hash' => null] + EntryHasherTest::row();
+        $entries = [$before, ['id' => 2, 'hash' => '', 'previous_hash' => ''] + EntryHasherTest::row(), ...self::chain(2, 3)];
+
+        $report = new ChainVerifier()->verify(self::TABLE, $entries);
+
+        $this->assertTrue($report->isValid());
+        $this->assertSame(2, $report->entriesBeforeActivation);
+        $this->assertSame(2, $report->entries);
+        $this->assertSame([ViolationKind::EntriesBeforeActivation], array_map(static fn (Violation $violation): ViolationKind => $violation->kind, $report->getNotices()));
+    }
+
+    public function testAChainThatDoesNotStartAtTheGenesisIsBroken(): void
+    {
+        $entries = self::chain(5);
+
+        $this->assertFindings([[ViolationKind::BrokenLink, 3]], new ChainVerifier()->verify(self::TABLE, \array_slice($entries, 2)));
+    }
+
+    public function testAPruneCheckpointStartsTheChainAgain(): void
+    {
+        $entries = self::chain(5);
+        $prune = self::checkpoint(CheckpointKind::Prune, 3, $entries[1]['hash'], null, ['deleted' => 2]);
+
+        $report = new ChainVerifier()->verify(self::TABLE, \array_slice($entries, 2), [$prune], $entries[4]['hash']);
+
+        $this->assertTrue($report->isValid());
+        $this->assertSame(3, $report->entries);
+    }
+
+    public function testAPruneOfAnotherEntryDoesNotStartTheChain(): void
+    {
+        $entries = self::chain(5);
+        $prune = self::checkpoint(CheckpointKind::Prune, 2, $entries[1]['hash'], null);
+
+        $this->assertFindings([[ViolationKind::BrokenLink, 3]], new ChainVerifier()->verify(self::TABLE, \array_slice($entries, 2), [$prune]));
+    }
+
+    public function testAPruneOfEveryEntryKeepsTheHead(): void
+    {
+        $entries = self::chain(3);
+        $prune = self::checkpoint(CheckpointKind::Prune, null, $entries[2]['hash'], null, ['deleted' => 3]);
+
+        $this->assertTrue(new ChainVerifier()->verify(self::TABLE, [], [$prune], $entries[2]['hash'])->isValid());
+
+        // the next entries follow the last deleted one
+        $next = self::chain(2, 4, $entries[2]['hash']);
+        $this->assertTrue(new ChainVerifier()->verify(self::TABLE, $next, [$prune], $next[1]['hash'])->isValid());
+    }
+
+    public function testARedactionCheckpointAcceptsTheRewrittenEntry(): void
+    {
+        $entries = self::chain(3);
+        $original = $entries[1]['hash'];
+        $entries[1]['blame'] = '{"username":"[erased]"}';
+        $redaction = self::checkpoint(CheckpointKind::Redaction, 2, $original, null, ['redacted_hash' => EntryHasher::hash($entries[1], $entries[1]['previous_hash'])]);
+
+        $report = new ChainVerifier()->verify(self::TABLE, $entries, [$redaction], $entries[2]['hash']);
+
+        $this->assertTrue($report->isValid());
+        $this->assertSame(1, $report->redactedEntries);
+    }
+
+    public function testARedactionCheckpointDoesNotCoverAnotherContent(): void
+    {
+        $entries = self::chain(3);
+        $original = $entries[1]['hash'];
+        $entries[1]['blame'] = '{"username":"[erased]"}';
+        $redaction = self::checkpoint(CheckpointKind::Redaction, 2, $original, null, ['redacted_hash' => EntryHasher::hash($entries[1], $entries[1]['previous_hash'])]);
+        $entries[1]['blame'] = '{"username":"someone else"}';
+
+        $this->assertFindings([[ViolationKind::ModifiedEntry, 2]], new ChainVerifier()->verify(self::TABLE, $entries, [$redaction]));
+    }
+
+    public function testASealIsCheckedAgainstItsEntry(): void
+    {
+        $entries = self::chain(5);
+        $seal = self::checkpoint(CheckpointKind::Seal, 3, $entries[2]['hash'], null);
+
+        $this->assertTrue(new ChainVerifier()->verify(self::TABLE, $entries, [$seal])->isValid());
+
+        // the whole chain written again from entry 3: only the seal knows
+        $rewritten = $entries;
+        $rewritten[2]['blame_id'] = '666';
+        $rewritten[2]['hash'] = EntryHasher::hash($rewritten[2], $rewritten[2]['previous_hash']);
+        for ($i = 3; $i < 5; ++$i) {
+            $rewritten[$i]['previous_hash'] = $rewritten[$i - 1]['hash'];
+            $rewritten[$i]['hash'] = EntryHasher::hash($rewritten[$i], $rewritten[$i]['previous_hash']);
+        }
+
+        $this->assertFindings([[ViolationKind::CheckpointMismatch, 3]], new ChainVerifier()->verify(self::TABLE, $rewritten, [$seal], $rewritten[4]['hash']));
+    }
+
+    public function testASealOfADeletedEntryIsFound(): void
+    {
+        $entries = self::chain(5);
+        $seal = self::checkpoint(CheckpointKind::Seal, 5, $entries[4]['hash'], null);
+
+        // the last entries and the head deleted together
+        $this->assertFindings([[ViolationKind::CheckpointMismatch, 5]], new ChainVerifier()->verify(self::TABLE, \array_slice($entries, 0, 3), [$seal], $entries[2]['hash']));
+    }
+
+    public function testASealOfAPrunedEntryIsFine(): void
+    {
+        $entries = self::chain(5);
+        $seal = self::checkpoint(CheckpointKind::Seal, 2, $entries[1]['hash'], null);
+        $prune = self::checkpoint(CheckpointKind::Prune, 4, $entries[2]['hash'], $seal->hash());
+
+        $this->assertTrue(new ChainVerifier()->verify(self::TABLE, \array_slice($entries, 3), [$seal->withId(1), $prune->withId(2)])->isValid());
+    }
+
+    public function testASealOfAnEmptyChainIsFine(): void
+    {
+        $this->assertTrue(new ChainVerifier()->verify(self::TABLE, [], [self::checkpoint(CheckpointKind::Seal, null, EntryHasher::GENESIS, null)])->isValid());
+    }
+
+    public function testADeletedCheckpointBreaksTheCheckpointChain(): void
+    {
+        $entries = self::chain(3);
+        $first = self::checkpoint(CheckpointKind::Seal, 1, $entries[0]['hash'], null)->withId(1);
+        $second = self::checkpoint(CheckpointKind::Seal, 2, $entries[1]['hash'], $first->hash())->withId(2);
+        $third = self::checkpoint(CheckpointKind::Seal, 3, $entries[2]['hash'], $second->hash())->withId(3);
+
+        $this->assertTrue(new ChainVerifier()->verify(self::TABLE, $entries, [$first, $second, $third])->isValid());
+        $this->assertFindings([[ViolationKind::BrokenCheckpointChain, null]], new ChainVerifier()->verify(self::TABLE, $entries, [$first, $third]));
+    }
+
+    public function testVerificationFromASeal(): void
+    {
+        $entries = self::chain(5);
+        $seal = self::checkpoint(CheckpointKind::Seal, 3, $entries[2]['hash'], null);
+        $later = self::checkpoint(CheckpointKind::Seal, 1, $entries[0]['hash'], $seal->hash());
+
+        $report = new ChainVerifier()->verify(self::TABLE, \array_slice($entries, 3), [$seal, $later], $entries[4]['hash'], $seal);
+
+        $this->assertTrue($report->isValid());
+        $this->assertSame(2, $report->entries);
+
+        $tampered = \array_slice($entries, 3);
+        $tampered[0]['previous_hash'] = $entries[1]['hash'];
+        $this->assertFindings([[ViolationKind::BrokenLink, 4], [ViolationKind::ModifiedEntry, 4]], new ChainVerifier()->verify(self::TABLE, $tampered, [$seal], from: $seal));
+    }
+
+    #[RequiresPhpExtension('sodium')]
+    public function testSignaturesAreChecked(): void
+    {
+        $entries = self::chain(2);
+        $keyPair = KeyPair::generate();
+        $signer = new CheckpointSigner($keyPair->secretKey);
+        $first = $signer->sign(self::checkpoint(CheckpointKind::Seal, 1, $entries[0]['hash'], null))->withId(1);
+        $second = $signer->sign(self::checkpoint(CheckpointKind::Seal, 2, $entries[1]['hash'], $first->hash()))->withId(2);
+
+        $verifier = new ChainVerifier(new CheckpointSigner(verifyKeys: [$keyPair->publicKey]));
+        $this->assertTrue($verifier->verify(self::TABLE, $entries, [$first, $second])->isValid());
+
+        $unsigned = self::checkpoint(CheckpointKind::Seal, 2, $entries[1]['hash'], $first->hash())->withId(2);
+        $this->assertFindings([[ViolationKind::UnsignedCheckpoint, null]], $verifier->verify(self::TABLE, $entries, [$first, $unsigned]));
+
+        $other = new CheckpointSigner(KeyPair::generate()->secretKey)->sign(self::checkpoint(CheckpointKind::Seal, 2, $entries[1]['hash'], $first->hash()))->withId(2);
+        $this->assertFindings([[ViolationKind::UnknownKey, null]], $verifier->verify(self::TABLE, $entries, [$first, $other]));
+
+        $forged = new Checkpoint(self::TABLE, CheckpointKind::Seal, 2, $entries[1]['hash'], $first->hash(), new \DateTimeImmutable('2026-12-18 00:00:00'), [], $second->keyId, $second->signature, 2);
+        $this->assertFindings([[ViolationKind::InvalidSignature, null]], $verifier->verify(self::TABLE, $entries, [$first, $forged]));
+    }
+
+    public function testWithoutVerifyKeySignaturesAreANotice(): void
+    {
+        $entries = self::chain(1);
+
+        $report = new ChainVerifier()->verify(self::TABLE, $entries, [self::checkpoint(CheckpointKind::Seal, 1, $entries[0]['hash'], null)]);
+
+        $this->assertTrue($report->isValid());
+        $this->assertSame(1, $report->checkpoints);
+        $this->assertSame([ViolationKind::UnverifiedCheckpoints], array_map(static fn (Violation $violation): ViolationKind => $violation->kind, $report->getNotices()));
+    }
+
+    public function testTheReportKeepsAThousandFindings(): void
+    {
+        $report = new IntegrityReport(self::TABLE);
+        for ($i = 0; $i < IntegrityReport::MAX_FINDINGS + 5; ++$i) {
+            $report->add(new Violation(ViolationKind::ModifiedEntry, 'x', $i));
+            $report->add(new Violation(ViolationKind::EntriesBeforeActivation, 'x'));
+        }
+
+        $this->assertFalse($report->isValid());
+        $this->assertSame(IntegrityReport::MAX_FINDINGS + 5, $report->violationCount());
+        $this->assertCount(IntegrityReport::MAX_FINDINGS, $report->getViolations());
+        $this->assertCount(IntegrityReport::MAX_FINDINGS, $report->getNotices());
+
+        $array = $report->toArray();
+        $this->assertFalse($array['valid']);
+        $this->assertSame(['kind' => 'modified_entry', 'message' => 'x', 'entry_id' => 0, 'checkpoint_id' => null], $array['violations'][0]);
+        $this->assertSame(self::TABLE, $array['table']);
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private static function chain(int $count, int $firstId = 1, string $previousHash = EntryHasher::GENESIS): array
+    {
+        $entries = [];
+        for ($id = $firstId; $id < $firstId + $count; ++$id) {
+            $entry = EntryHasherTest::row();
+            $entry['id'] = $id;
+            $entry['object_id'] = (string) $id;
+            $entry['previous_hash'] = $previousHash;
+            $entry['hash'] = $previousHash = EntryHasher::hash($entry, $previousHash);
+            $entries[] = $entry;
+        }
+
+        return $entries;
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     */
+    private static function checkpoint(CheckpointKind $kind, ?int $entryId, string $entryHash, ?string $previousHash, array $data = []): Checkpoint
+    {
+        return new Checkpoint(self::TABLE, $kind, $entryId, $entryHash, $previousHash, new \DateTimeImmutable('2026-12-17 21:00:00'), $data);
+    }
+
+    /**
+     * @param list<array{ViolationKind, ?int}> $expected kind and entry id of each violation, in order
+     */
+    private function assertFindings(array $expected, IntegrityReport $report): void
+    {
+        $this->assertFalse($report->isValid());
+        $this->assertSame($expected, array_map(static fn (Violation $violation): array => [$violation->kind, $violation->entryId], $report->getViolations()));
+    }
+}

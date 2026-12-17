@@ -1,0 +1,113 @@
+---
+description: "Tamper-evident audit tables: each entry carries the hash of its content and of the entry before it, signed Ed25519 checkpoints, audit:verify, what is and is not detected, and the canonical form for third-party verification."
+---
+
+# Integrity
+
+An audit table is only evidence if nobody can quietly change it. With integrity enabled on an entity, every audit
+entry carries the hash of its content **and** of the entry written before it in the same table: modifying, deleting,
+inserting or reordering an entry breaks the chain, and `audit:verify` reports it. Signed checkpoints anchor the chain,
+so that rewriting it entirely is detected too.
+
+Integrity is off by default, entity by entity. It is provided by the Doctrine and Eloquent providers, configured
+through auditor-bundle and auditor-laravel; this page describes what is common to all of them.
+
+## 🔗 How it works
+
+```text
+ entry 1                entry 2                entry 3
+ previous: 000…000      previous: h1           previous: h2
+ hash: h1 ───────────▶  hash: h2 ───────────▶  hash: h3 ◀── chain head (h3)
+                                     ▲
+                       checkpoint: "entry 2 had hash h2", signed with Ed25519
+```
+
+- **At write time**, in the database transaction of the change, the provider locks the chain head of the audit table,
+  hashes each new entry with the hash before it, and moves the head. Entries are only ever inserted: the database role
+  of the application needs no `UPDATE` on the audit tables.
+- **A checkpoint** (`audit:checkpoint`, scheduled) records the current end of each chain and is signed with an Ed25519
+  key. Each checkpoint also carries the hash of the previous checkpoint of its table.
+- **`audit:verify`** reads every entry in id order, recomputes the hashes, follows the links, compares the end of the
+  chain with its head and with the checkpoints, and checks the signatures with the public keys only. It exits with a
+  non-zero code when it finds a violation, so that it can run on a schedule and raise an alert.
+
+## 🛡️ What is detected, and what is not
+
+| Tampering | Detected? |
+|---|---|
+| An entry modified, deleted or inserted by hand, without recomputing the hashes | Yes, from the moment it is written |
+| The same, with the hashes recomputed, before the last signed checkpoint | Yes, as long as the signing key is not on the compromised machine |
+| The same, after the last signed checkpoint | No: the exposure window is the checkpoint frequency |
+| Compromise of the machine that holds the signing key | No, unless the checkpoints are also published outside the database |
+| A change that was never audited (raw SQL, auditing disabled) | No: integrity does not prove completeness |
+
+A hash chain without a secret only protects what a signed checkpoint, or a copy kept elsewhere, anchors. Schedule the
+checkpoints often (every 5 minutes is a good default), keep the signing key out of the database, and publish the
+checkpoints outside it if the threat includes the application servers: providers dispatch a
+`DH\Auditor\Event\CheckpointCreatedEvent` after storing each checkpoint, which a listener can send to an object
+storage with a retention lock or to a timestamping authority.
+
+## 🔑 Keys
+
+```bash
+bin/console audit:integrity:keygen     # Symfony
+php artisan audit:integrity:keygen     # Laravel
+```
+
+The command prints a new Ed25519 key pair, base64 encoded, and stores nothing:
+
+- the **signing key** (secret) goes into the environment of the machine that writes the checkpoints;
+- the **verify keys** (public) can be given to anyone who has to check the audit tables. Keep the public keys of
+  former signing keys in the verify keys: checkpoints they signed stay valid after a rotation.
+
+Signing and verifying need `ext-sodium`, bundled with PHP but not always enabled. The chain itself needs no key and no
+extension.
+
+## ✂️ Retention and erasure
+
+- **Retention**: on a chained table, the pruning removes only the **start** of the chain (the entries before the
+  oldest entry the policy keeps), then writes a signed `prune` checkpoint that becomes the new start. It may keep a few
+  more entries than the policy asks (an old entry written by a long transaction after newer ones, for instance); the
+  command says so.
+- **Erasure**: an entry rewritten to erase personal data no longer gives its hash. A signed `redaction` checkpoint
+  states the hash of its new content, and `audit:verify` accepts it; the chain is not recomputed. See
+  [Compliance](../compliance.md) for the GDPR side.
+- **Entries written before integrity was enabled** are not part of the chain. `audit:verify` counts them as a notice.
+
+## 📐 Canonical form
+
+The hashes are computed from the values a database returns, not from the text written: MySQL and MariaDB reorder the
+keys of JSON columns, PostgreSQL rewrites them, SQLite and MariaDB keep the escapes of `json_encode()`, PostgreSQL drops
+the trailing zeros of the microseconds. The canonical form absorbs all of these, so that anyone can recompute a hash
+from a row, in any language. Version `1`:
+
+1. Take the columns `schema_version`, `type`, `object_id`, `discriminator`, `transaction_id`, `diffs`, `extra_data`,
+   `blame_id`, `blame`, `created_at` (a missing column is `null`), plus `"v": 1`.
+2. `schema_version` is an integer; `type`, `object_id`, `discriminator`, `transaction_id` and `blame_id` are strings.
+3. `diffs`, `extra_data` and `blame` are decoded from JSON; the keys of every object are sorted (byte order), at every
+   level; lists keep their order.
+4. `created_at` is written `Y-m-d H:i:s.u` (six digits of microseconds), without time zone conversion.
+5. Encode the whole as a JSON object, keys sorted, without escaping slashes nor non-ASCII characters, floats keeping
+   their fractional part (`1.0`).
+6. `hash = sha256_hex(previous_hash + "\n" + canonical_form)`, where `previous_hash` is the hash of the previous entry
+   of the table, or 64 zeros for the first one.
+
+`DH\Auditor\Integrity\EntryHasher` implements it; its tests hold reference vectors.
+
+A checkpoint is signed over the same kind of canonical JSON: `v`, `table`, `kind` (`seal`, `prune`, `redaction`),
+`entry_id`, `entry_hash`, `previous_hash` (the SHA-256 of the previous checkpoint payload of the table), `data`,
+`created_at` (`Y-m-d H:i:s`) and `key_id` (the first 16 hexadecimal characters of the SHA-256 of the raw public key).
+The signature is an Ed25519 detached signature of that payload, base64 encoded.
+
+## 🧩 API
+
+| Class | Role |
+|---|---|
+| `DH\Auditor\Integrity\EntryHasher` | Canonical form and hash of an entry |
+| `DH\Auditor\Integrity\Checkpoint`, `CheckpointKind` | A checkpoint, its payload, its hash, its row |
+| `DH\Auditor\Integrity\KeyPair`, `CheckpointSigner`, `SignatureStatus` | Ed25519 keys, signing and verification |
+| `DH\Auditor\Integrity\ChainVerifier`, `IntegrityReport`, `Violation`, `ViolationKind` | Verification of a table, whatever the provider |
+| `DH\Auditor\Event\CheckpointCreatedEvent` | Dispatched after a checkpoint is stored |
+
+`#[Auditable(integrity: true)]` enables integrity on an entity; `null` (the default) leaves the choice to the
+`integrity` option of the provider.

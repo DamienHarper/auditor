@@ -23,6 +23,7 @@
     "symfony/uid": "^8.1"
   },
   "suggest": {
+    "ext-sodium": "Sign and verify the integrity checkpoints (Ed25519).",
     "damienharper/auditor-bundle": "Integrate auditor library in your Symfony projects."
   },
   "autoload": {

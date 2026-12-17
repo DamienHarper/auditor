@@ -40,6 +40,11 @@
       },
       {
         "type": "doc",
+        "id": "concepts/integrity",
+        "label": "Integrity"
+      },
+      {
+        "type": "doc",
         "id": "querying/index",
         "label": "Reading audits"
       }
@@ -73,6 +78,11 @@
         "type": "doc",
         "id": "providers/custom-provider",
         "label": "Building a provider"
+      },
+      {
+        "type": "doc",
+        "id": "compliance",
+        "label": "Compliance"
       },
       {
         "type": "doc",
