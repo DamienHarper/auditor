@@ -51,6 +51,8 @@ final class EntryHasher
      */
     public const array JSON_COLUMNS = ['diffs', 'extra_data', 'blame'];
 
+    private static ?\DateTimeZone $utc = null;
+
     private const int JSON_FLAGS = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR;
 
     /**
@@ -129,7 +131,12 @@ final class EntryHasher
             return $value;
         }
 
-        $value = array_map(self::sortKeys(...), $value);
+        foreach ($value as $key => $item) {
+            if (\is_array($item)) {
+                $value[$key] = self::sortKeys($item);
+            }
+        }
+
         if (!array_is_list($value)) {
             ksort($value, SORT_STRING);
         }
@@ -189,8 +196,10 @@ final class EntryHasher
         if (\is_string($value)) {
             // A string without time zone, read as is: the time zone given here only avoids a conversion. The fraction
             // may have fewer than 6 digits: PostgreSQL drops its trailing zeros ("12:00:00.5").
-            $date = \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s.u', $value, new \DateTimeZone('UTC'))
-                ?: \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $value, new \DateTimeZone('UTC'));
+            $utc = self::$utc ??= new \DateTimeZone('UTC');
+            $date = 19 === \strlen($value)
+                ? \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $value, $utc)
+                : \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s.u', $value, $utc);
             if ($date instanceof \DateTimeImmutable) {
                 return $date->format('Y-m-d H:i:s.u');
             }

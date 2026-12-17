@@ -116,6 +116,10 @@ Attributes live in `src/Attribute/`:
 - `#[Mask]` — change of a field recorded without its values (`MaskStrategy::Hidden` = `"***"`, `MaskStrategy::KeyedHash` = keyed HMAC); providers mask through `Masking\Masker`
 - `#[AuditRoot('path')]` — repeatable: the entries of the entity belong to the history of the entity at the end of the path (providers index them)
 
+### Integrity (`src/Integrity/`)
+
+`EntryHasher` hashes the canonical form of an audit row (columns of the schema v2 row, keys sorted, `created_at` in UTC) linked to the previous hash (`GENESIS`: 64 zeros), SHA-256 hex. `ChainVerifier` walks a table's entries and checkpoints into an `IntegrityReport` (`Violation`s of a `ViolationKind`, notices for the entries written before the chain). `Checkpoint` (`CheckpointKind`: `seal`, `prune`, `redaction`) is signed by `CheckpointSigner` (Ed25519, ext-sodium; `KeyPair::generate()`, `keyId()`), checked against the verify keys (`SignatureStatus`). `CheckpointCreatedEvent` is dispatched by the providers once a checkpoint is committed. `#[Auditable(integrity:)]` opts an entity in or out. The chaining itself (head lock, columns, tables) lives in the providers. See `docs/concepts/integrity.md` and `docs/compliance.md`.
+
 ### Histories (`src/History/`)
 
 `HistoryGrouper` groups entries into `HistoryItem`s (one per transaction, or a custom key), `ChangeExtractor` turns entries into `Change`s (`ChangeKind`), `BlameOrigin` tells a web request from a command, a worker or the system. `Entry::$entity`, `Entry::$rootPath` and `Entry::getSortKey()` support readers that merge several audit tables. See `docs/history.md`.
