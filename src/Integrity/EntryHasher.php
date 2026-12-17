@@ -51,7 +51,7 @@ final class EntryHasher
      */
     public const array JSON_COLUMNS = ['diffs', 'extra_data', 'blame'];
 
-    private const int JSON_FLAGS = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR;
+    private const int JSON_FLAGS = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_LINE_TERMINATORS | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR;
 
     private static ?\DateTimeZone $utc = null;
 
@@ -77,9 +77,13 @@ final class EntryHasher
      *
      * - a missing column is null
      * - schema_version is an integer, the other plain columns are strings (or null)
-     * - the JSON columns are decoded then encoded again, objects sorted by key at every level, lists kept in order
-     * - created_at is read as a date and written "Y-m-d H:i:s.u", without time zone conversion
-     * - strings unescaped (JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), floats keep their fractional part
+     * - the JSON columns are decoded then encoded again, objects (empty ones included) sorted by key at every level,
+     *   lists kept in order, integers beyond 64 bits kept as their digits (a string)
+     * - created_at is read as a date and written "Y-m-d H:i:s.u"; a string without offset is read as is, with an offset
+     *   (or "Z") converted to UTC; digits beyond the microsecond must be zeros
+     * - encoded with JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_LINE_TERMINATORS (other control
+     *   characters escaped, "\u001f" or "\n"), floats in their shortest round-trip form keeping a fractional part
+     *   ("1.0", "0.1"), whatever the serialize_precision setting
      *
      * @param array<string, mixed> $row
      *
@@ -94,14 +98,14 @@ final class EntryHasher
                 null === $value => null,
                 'schema_version' === $column => self::integer($column, $value),
                 'created_at' === $column => self::date($value),
-                \in_array($column, self::JSON_COLUMNS, true) => self::sortKeys(self::decode($column, $value)),
+                \in_array($column, self::JSON_COLUMNS, true) => self::normalize(self::decode($column, $value)),
                 default => self::string($column, $value),
             };
         }
 
         ksort($canonical, SORT_STRING);
 
-        return json_encode($canonical, self::JSON_FLAGS);
+        return self::json($canonical);
     }
 
     /**
@@ -119,7 +123,7 @@ final class EntryHasher
      */
     public static function encode(mixed $value): string
     {
-        return json_encode(self::sortKeys($value), self::JSON_FLAGS);
+        return self::json(self::sortKeys($value));
     }
 
     /**
@@ -139,6 +143,51 @@ final class EntryHasher
 
         if (!array_is_list($value)) {
             ksort($value, SORT_STRING);
+        }
+
+        return $value;
+    }
+
+    /**
+     * JSON of a canonical structure: floats in their shortest round-trip form, whatever serialize_precision.
+     *
+     * @throws \JsonException
+     */
+    private static function json(mixed $value): string
+    {
+        $precision = \ini_get('serialize_precision');
+        if ('-1' === $precision) {
+            return json_encode($value, self::JSON_FLAGS);
+        }
+
+        ini_set('serialize_precision', '-1');
+
+        try {
+            return json_encode($value, self::JSON_FLAGS);
+        } finally {
+            ini_set('serialize_precision', false === $precision ? '-1' : $precision);
+        }
+    }
+
+    /**
+     * A decoded JSON value with the keys of its objects sorted at every level; objects stay objects (an empty object
+     * or one with keys "0", "1"… is not a list).
+     */
+    private static function normalize(mixed $value): mixed
+    {
+        if ($value instanceof \stdClass) {
+            $items = [];
+            foreach (get_object_vars($value) as $key => $item) {
+                $items[(string) $key] = self::normalize($item);
+            }
+
+            ksort($items, SORT_STRING);
+
+            return (object) $items;
+        }
+
+        if (\is_array($value)) {
+            return array_map(self::normalize(...), $value);
         }
 
         return $value;
@@ -181,7 +230,7 @@ final class EntryHasher
         }
 
         try {
-            return json_decode($value, true, 512, JSON_THROW_ON_ERROR);
+            return json_decode($value, false, 512, JSON_THROW_ON_ERROR | JSON_BIGINT_AS_STRING);
         } catch (\JsonException $jsonException) {
             throw new InvalidArgumentException(\sprintf('The "%s" column of an audit entry is not valid JSON: %s', $column, $jsonException->getMessage()), 0, $jsonException);
         }
@@ -193,18 +242,22 @@ final class EntryHasher
             return $value->format('Y-m-d H:i:s.u');
         }
 
-        if (\is_string($value)) {
-            // A string without time zone, read as is: the time zone given here only avoids a conversion. The fraction
-            // may have fewer than 6 digits: PostgreSQL drops its trailing zeros ("12:00:00.5").
+        // "Y-m-d H:i:s" (or a "T"), a fraction of any length (PostgreSQL drops its trailing zeros, SQL Server writes 7
+        // digits), an optional offset (a timestamp with time zone)
+        if (\is_string($value) && 1 === preg_match('/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(?:\.(\d{1,6})0*)?(Z|[+-]\d{2}(?::?\d{2})?)?$/D', mb_trim($value), $parts)) {
+            // without offset, read as is: the time zone given here only avoids a conversion
             $utc = self::$utc ??= new \DateTimeZone('UTC');
-            $date = 19 === mb_strlen($value)
-                ? \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $value, $utc)
-                : \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s.u', $value, $utc);
-            if ($date instanceof \DateTimeImmutable) {
-                return $date->format('Y-m-d H:i:s.u');
+            $offset = $parts[4] ?? '';
+            $date = \DateTimeImmutable::createFromFormat(
+                '!Y-m-d H:i:s.u',
+                \sprintf('%s %s.%s', $parts[1], $parts[2], mb_str_pad($parts[3] ?? '', 6, '0')),
+                '' === $offset ? $utc : new \DateTimeZone('Z' === $offset ? 'UTC' : $offset),
+            );
+            if ($date instanceof \DateTimeImmutable && $parts[1].' '.$parts[2] === $date->format('Y-m-d H:i:s')) {
+                return $date->setTimezone($utc)->format('Y-m-d H:i:s.u');
             }
         }
 
-        throw new InvalidArgumentException('The "created_at" column of an audit entry must be a date ("Y-m-d H:i:s" or "Y-m-d H:i:s.u").');
+        throw new InvalidArgumentException('The "created_at" column of an audit entry must be a date ("Y-m-d H:i:s", with an optional fraction and offset).');
     }
 }

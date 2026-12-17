@@ -84,6 +84,16 @@ final class EntryHasherTest extends TestCase
         yield 'an integer key read as an integer' => ['blame_id', 7];
 
         yield 'a date object' => ['created_at', new \DateTimeImmutable('2026-12-17 21:00:00')];
+
+        yield 'a "T" between the date and the time' => ['created_at', '2026-12-17T21:00:00'];
+
+        yield 'a timestamp with time zone in UTC' => ['created_at', '2026-12-17 21:00:00+00'];
+
+        yield 'a timestamp with time zone elsewhere' => ['created_at', '2026-12-17 22:00:00.000000+01:00'];
+
+        yield 'a "Z" offset' => ['created_at', '2026-12-17T21:00:00Z'];
+
+        yield 'seven digits of fraction (SQL Server)' => ['created_at', '2026-12-17 21:00:00.0000000'];
     }
 
     public function testEscapedSlashesAndUnicodeAreTheSameStrings(): void
@@ -133,6 +143,12 @@ final class EntryHasherTest extends TestCase
         yield 'the schema version' => ['schema_version', 1];
 
         yield 'a float written as an integer' => ['diffs', str_replace('"old":1.0', '"old":1', self::row()['diffs'])];
+
+        yield 'an empty object instead of an empty list' => ['extra_data', '{}'];
+
+        yield 'an object with list-like keys instead of a list' => ['extra_data', '{"0":1,"1":2}'];
+
+        yield 'an integer beyond 64 bits' => ['extra_data', '[12345678901234567891,2]'];
     }
 
     public function testThePreviousHashIsPartOfTheHash(): void
@@ -193,6 +209,10 @@ final class EntryHasherTest extends TestCase
 
         yield 'an invalid date' => ['created_at', 'yesterday', 'must be a date'];
 
+        yield 'a date that does not exist' => ['created_at', '2026-02-30 21:00:00', 'must be a date'];
+
+        yield 'a fraction that a microsecond cannot hold' => ['created_at', '2026-12-17 21:00:00.0000001', 'must be a date'];
+
         yield 'a date of another type' => ['created_at', 1_734_469_200, 'must be a date'];
 
         yield 'a schema version that is not an integer' => ['schema_version', '2a', 'must be an integer'];
@@ -200,6 +220,49 @@ final class EntryHasherTest extends TestCase
         yield 'a schema version of another type' => ['schema_version', 2.0, 'must be an integer'];
 
         yield 'an object id that is not a string' => ['object_id', 4.2, 'must be a string'];
+    }
+
+    public function testDistinctIntegersBeyond64BitsKeepDistinctHashes(): void
+    {
+        $row = self::row();
+        $row['extra_data'] = '[12345678901234567890]';
+        $other = self::row();
+        $other['extra_data'] = '[12345678901234567891]';
+
+        $this->assertNotSame(EntryHasher::hash($row, EntryHasher::GENESIS), EntryHasher::hash($other, EntryHasher::GENESIS));
+    }
+
+    public function testFloatsDoNotDependOnSerializePrecision(): void
+    {
+        $row = self::row();
+        $row['extra_data'] = '{"ratio":0.1}';
+        $expected = EntryHasher::canonicalize($row);
+        $precision = \ini_get('serialize_precision');
+
+        try {
+            ini_set('serialize_precision', '17');
+            $this->assertSame($expected, EntryHasher::canonicalize($row));
+            $this->assertStringContainsString('"ratio":0.1}', $expected);
+            $this->assertSame('17', \ini_get('serialize_precision'), 'The setting is restored.');
+        } finally {
+            ini_set('serialize_precision', false === $precision ? '-1' : $precision);
+        }
+    }
+
+    public function testLineTerminatorsAreNotEscaped(): void
+    {
+        $row = self::row();
+        $row['extra_data'] = '{"note":"a\u2028b\u0001"}';
+
+        $this->assertStringContainsString("\"note\":\"a\u{2028}b\\u0001\"", EntryHasher::canonicalize($row));
+    }
+
+    public function testEmptyObjectsStayObjects(): void
+    {
+        $row = self::row();
+        $row['extra_data'] = '{"a":{},"b":[],"c":{"1":"x","0":"y"}}';
+
+        $this->assertStringContainsString('"extra_data":{"a":{},"b":[],"c":{"0":"y","1":"x"}}', EntryHasher::canonicalize($row));
     }
 
     public function testAStringableIsAString(): void

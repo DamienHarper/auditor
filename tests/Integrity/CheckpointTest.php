@@ -80,6 +80,22 @@ final class CheckpointTest extends TestCase
         Checkpoint::fromRow($row);
     }
 
+    public function testDecodedDataIsRead(): void
+    {
+        $checkpoint = new Checkpoint('post_audit', CheckpointKind::Redaction, 1, EntryHasher::GENESIS, null, new \DateTimeImmutable('2026-12-17 21:00:00'), ['redacted_hash' => EntryHasher::GENESIS]);
+        $row = $checkpoint->toRow();
+        $row['data'] = ['redacted_hash' => EntryHasher::GENESIS];
+
+        $this->assertSame($checkpoint->payload(), Checkpoint::fromRow($row)->payload());
+
+        $row['data'] = null;
+        $this->assertSame([], Checkpoint::fromRow($row)->data);
+
+        $row['data'] = 42;
+        $this->expectException(InvalidArgumentException::class);
+        Checkpoint::fromRow($row);
+    }
+
     public function testHashesMustBeHashes(): void
     {
         $this->expectException(InvalidArgumentException::class);

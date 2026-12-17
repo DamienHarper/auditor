@@ -128,7 +128,9 @@ final readonly class Checkpoint
     {
         $kind = \is_string($row['kind'] ?? null) ? CheckpointKind::tryFrom($row['kind']) : null;
         $createdAt = \is_string($row['created_at'] ?? null) ? \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', mb_substr($row['created_at'], 0, 19)) : false;
-        $data = \is_string($row['data'] ?? null) ? json_decode($row['data'], true) : [];
+        // the JSON column as read, or already decoded (a cast); null is no data
+        $data = $row['data'] ?? [];
+        $data = \is_string($data) ? json_decode($data, true) : $data;
         if (!$kind instanceof CheckpointKind || !$createdAt instanceof \DateTimeImmutable || !\is_array($data) || !\is_string($row['audit_table'] ?? null) || !\is_string($row['entry_hash'] ?? null)) {
             throw new InvalidArgumentException('Unreadable integrity checkpoint.');
         }

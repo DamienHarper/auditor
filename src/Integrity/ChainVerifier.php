@@ -36,7 +36,15 @@ final readonly class ChainVerifier
     {
         $report = new IntegrityReport($auditTable);
 
-        [$prunes, $redactions, $seals] = $this->checkCheckpoints($report, $checkpoints);
+        [$prunes, $redactions, $seals] = $this->checkCheckpoints($report, $auditTable, $checkpoints);
+
+        // A checkpoint only names chained entries: an entry from the first one it names on cannot be unchained.
+        $firstCheckpointedId = null;
+        foreach ($checkpoints as $checkpoint) {
+            if (null !== $checkpoint->entryId && (null === $firstCheckpointedId || $checkpoint->entryId < $firstCheckpointedId)) {
+                $firstCheckpointedId = $checkpoint->entryId;
+            }
+        }
 
         $started = $from instanceof Checkpoint;
         $expected = $from?->entryHash;
@@ -51,7 +59,7 @@ final readonly class ChainVerifier
             $hash = \is_string($entry['hash'] ?? null) ? mb_trim($entry['hash']) : '';
             $previous = \is_string($entry['previous_hash'] ?? null) ? mb_trim($entry['previous_hash']) : '';
 
-            if ('' === $hash && '' === $previous && !$started) {
+            if ('' === $hash && '' === $previous && !$started && (null === $id || null === $firstCheckpointedId || $id < $firstCheckpointedId)) {
                 ++$report->entriesBeforeActivation;
 
                 continue;
@@ -71,7 +79,8 @@ final readonly class ChainVerifier
                 }
 
                 $started = true;
-            } elseif (null !== $expected && $previous !== $expected) {
+            } elseif (null !== $expected && $previous !== $expected && !(null === $firstEntryId && $expected === $from?->entryHash && $this->startsAfterPrune($this->prunesAfter($prunes, $from), $previous, $id))) {
+                // (the first entry after the seal verified from may start a chain pruned since)
                 $report->add(new Violation(ViolationKind::BrokenLink, \sprintf('Entry #%s does not follow the entry before it: entries were deleted, inserted or reordered.', $id ?? '?'), $id));
             }
 
@@ -136,7 +145,7 @@ final readonly class ChainVerifier
      *
      * @return array{list<Checkpoint>, array<int, list<array{string, mixed}>>, array<int, list<Checkpoint>>}
      */
-    private function checkCheckpoints(IntegrityReport $report, array $checkpoints): array
+    private function checkCheckpoints(IntegrityReport $report, string $auditTable, array $checkpoints): array
     {
         $canVerify = $this->signer instanceof CheckpointSigner && $this->signer->canVerify();
         $previousHash = null;
@@ -146,6 +155,10 @@ final readonly class ChainVerifier
 
         foreach ($checkpoints as $checkpoint) {
             ++$report->checkpoints;
+            if (mb_strtolower($checkpoint->auditTable) !== mb_strtolower($auditTable)) {
+                $report->add(new Violation(ViolationKind::BrokenCheckpointChain, \sprintf('Checkpoint #%s belongs to the audit table "%s": checkpoints were copied from another table.', $checkpoint->id ?? '?', $checkpoint->auditTable), checkpointId: $checkpoint->id));
+            }
+
             if ($checkpoint->previousHash !== $previousHash) {
                 $report->add(new Violation(ViolationKind::BrokenCheckpointChain, \sprintf('Checkpoint #%s does not follow the checkpoint before it: checkpoints were deleted or modified.', $checkpoint->id ?? '?'), checkpointId: $checkpoint->id));
             }
@@ -185,6 +198,18 @@ final readonly class ChainVerifier
     private function startsAfterPrune(array $prunes, string $previousHash, ?int $entryId): bool
     {
         return array_any($prunes, static fn (Checkpoint $prune): bool => $prune->entryHash === $previousHash && (null === $prune->entryId || $prune->entryId === $entryId));
+    }
+
+    /**
+     * The prunes written after $from.
+     *
+     * @param list<Checkpoint> $prunes
+     *
+     * @return list<Checkpoint>
+     */
+    private function prunesAfter(array $prunes, ?Checkpoint $from): array
+    {
+        return array_values(array_filter($prunes, static fn (Checkpoint $prune): bool => null === $from?->id || null === $prune->id || $prune->id > $from->id));
     }
 
     private function isBefore(Checkpoint $seal, ?Checkpoint $from): bool

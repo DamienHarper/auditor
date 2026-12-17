@@ -23,7 +23,8 @@ class Auditable
      * @param null|int    $maxEntries number of most recent entries kept per object when pruning
      * @param null|bool   $integrity  with true, each entry carries the hash of its content and of the entry before it
      *                                (see the integrity page); null leaves the choice to the integrity option of the
-     *                                provider
+     *                                provider. Entities sharing an audit table must agree, and a chained table should
+     *                                stay chained: entries written while it is off are reported as unchained
      *
      * @throws InvalidArgumentException when the retention values are invalid
      */

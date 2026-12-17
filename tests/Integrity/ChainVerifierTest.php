@@ -276,6 +276,46 @@ final class ChainVerifierTest extends TestCase
         $this->assertFindings([[ViolationKind::BrokenLink, 4], [ViolationKind::ModifiedEntry, 4]], new ChainVerifier()->verify(self::TABLE, $tampered, [$seal], from: $seal));
     }
 
+    public function testVerificationFromASealAcceptsAPruneWrittenSince(): void
+    {
+        $entries = self::chain(8);
+        $seal = self::checkpoint(CheckpointKind::Seal, 3, $entries[2]['hash'], null)->withId(1);
+        $prune = self::checkpoint(CheckpointKind::Prune, 6, $entries[4]['hash'], $seal->hash(), ['deleted' => 5])->withId(2);
+
+        $report = new ChainVerifier()->verify(self::TABLE, \array_slice($entries, 5), [$seal, $prune], $entries[7]['hash'], $seal);
+
+        $this->assertTrue($report->isValid(), json_encode($report->toArray(), JSON_THROW_ON_ERROR));
+        $this->assertSame(3, $report->entries);
+
+        // a prune written before the seal does not excuse a gap after it
+        $early = self::checkpoint(CheckpointKind::Prune, 6, $entries[4]['hash'], null)->withId(1);
+        $later = self::checkpoint(CheckpointKind::Seal, 3, $entries[2]['hash'], $early->hash())->withId(2);
+        $this->assertFindings([[ViolationKind::BrokenLink, 6]], new ChainVerifier()->verify(self::TABLE, \array_slice($entries, 5), [$early, $later], from: $later));
+    }
+
+    public function testACheckpointOfAnotherTableIsFound(): void
+    {
+        $entries = self::chain(3);
+        $seal = new Checkpoint('user_audit', CheckpointKind::Seal, 3, $entries[2]['hash'], null, new \DateTimeImmutable('2026-12-17 21:00:00'));
+
+        $this->assertFindings([[ViolationKind::BrokenCheckpointChain, null]], new ChainVerifier()->verify(self::TABLE, $entries, [$seal], $entries[2]['hash']));
+        $this->assertTrue(new ChainVerifier()->verify(mb_strtoupper(self::TABLE), $entries, [self::checkpoint(CheckpointKind::Seal, 3, $entries[2]['hash'], null)])->isValid(), 'Table names are compared without case.');
+    }
+
+    public function testAnEntryBlankedAfterACheckpointIsNotAnEntryBeforeActivation(): void
+    {
+        $entries = self::chain(3);
+        $seal = self::checkpoint(CheckpointKind::Seal, 2, $entries[1]['hash'], null);
+        foreach ($entries as $i => $entry) {
+            $entries[$i]['hash'] = $entries[$i]['previous_hash'] = null;
+        }
+
+        $report = new ChainVerifier()->verify(self::TABLE, $entries, [$seal]);
+
+        $this->assertSame(1, $report->entriesBeforeActivation);
+        $this->assertSame([ViolationKind::UnchainedEntry, ViolationKind::UnchainedEntry, ViolationKind::CheckpointMismatch], array_map(static fn (Violation $violation): ViolationKind => $violation->kind, $report->getViolations()));
+    }
+
     #[RequiresPhpExtension('sodium')]
     public function testSignaturesAreChecked(): void
     {

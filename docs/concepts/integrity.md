@@ -12,6 +12,11 @@ so that rewriting it entirely is detected too.
 Integrity is off by default, entity by entity. It is provided by the Doctrine and Eloquent providers, configured
 through auditor-bundle and auditor-laravel; this page describes what is common to all of them.
 
+The chain is kept per audit table: entities that share one (single table inheritance, two classes of the same table)
+must have the same setting, and the providers refuse a configuration where they differ. Keep a chained table chained:
+the entries written while integrity is off carry no hash, and once it is on again `audit:verify` reports each of them
+as an unchained entry, since nothing protects them.
+
 ## 🔗 How it works
 
 ```text
@@ -72,7 +77,8 @@ extension.
 - **Erasure**: an entry rewritten to erase personal data no longer gives its hash. A signed `redaction` checkpoint
   states the hash of its new content, and `audit:verify` accepts it; the chain is not recomputed. See
   [Compliance](../compliance.md) for the GDPR side.
-- **Entries written before integrity was enabled** are not part of the chain. `audit:verify` counts them as a notice.
+- **Entries written before integrity was enabled** are not part of the chain. `audit:verify` counts them as a notice,
+  unless a checkpoint names an entry at or before them: their hashes were then removed, and each is reported.
 
 ## 📐 Canonical form
 
@@ -85,10 +91,14 @@ from a row, in any language. Version `1`:
    `blame_id`, `blame`, `created_at` (a missing column is `null`), plus `"v": 1`.
 2. `schema_version` is an integer; `type`, `object_id`, `discriminator`, `transaction_id` and `blame_id` are strings.
 3. `diffs`, `extra_data` and `blame` are decoded from JSON; the keys of every object are sorted (byte order), at every
-   level; lists keep their order.
-4. `created_at` is written `Y-m-d H:i:s.u` (six digits of microseconds), without time zone conversion.
-5. Encode the whole as a JSON object, keys sorted, without escaping slashes nor non-ASCII characters, floats keeping
-   their fractional part (`1.0`).
+   level; lists keep their order. An object stays an object, even empty (`{}` is not `[]`) or with keys `"0"`, `"1"`…;
+   an integer beyond 64 bits is kept as its digits, a JSON string.
+4. `created_at` is written `Y-m-d H:i:s.u` (six digits of microseconds). A value without offset is taken as is (no time
+   zone conversion); a value with an offset (`+01:00`, `+00`, `Z`) is converted to UTC. `T` may separate the date and
+   the time, and digits beyond the microsecond must be zeros.
+5. Encode the whole as a JSON object, keys sorted, without escaping slashes, non-ASCII characters nor U+2028 / U+2029
+   (other control characters are escaped as JSON requires: `\n`, `\u0001`), floats in their shortest form that reads
+   back the same and keeping their fractional part (`1.0`, `0.1`).
 6. `hash = sha256_hex(previous_hash + "\n" + canonical_form)`, where `previous_hash` is the hash of the previous entry
    of the table, or 64 zeros for the first one.
 
