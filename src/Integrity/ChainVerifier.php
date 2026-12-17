@@ -14,6 +14,9 @@ use DH\Auditor\Tests\Integrity\ChainVerifierTest;
  * the table in the order they were written, and the hash its chain head holds. Every entry is checked once, without
  * keeping the entries in memory.
  *
+ * The head is read before the entries: entries written in between continue the chain after it, the head is then the
+ * hash of one of the entries read instead of the last one.
+ *
  * @see ChainVerifierTest
  */
 final readonly class ChainVerifier
@@ -26,7 +29,7 @@ final readonly class ChainVerifier
     /**
      * @param iterable<array<string, mixed>> $entries     entries of the table, in id order (from the one after $from)
      * @param list<Checkpoint>               $checkpoints every checkpoint of the table, in the order they were written
-     * @param null|string                    $head        hash held by the chain head of the table, null not to check it
+     * @param null|string                    $head        hash held by the chain head of the table, read before the entries, null not to check it
      * @param null|Checkpoint                $from        seal from which to verify: the entries given follow it
      */
     public function verify(string $auditTable, iterable $entries, array $checkpoints = [], ?string $head = null, ?Checkpoint $from = null): IntegrityReport
@@ -40,6 +43,8 @@ final readonly class ChainVerifier
         $lastHash = $from?->entryHash;
         $firstEntryId = null;
         $sealSeen = [];
+        $head = null === $head ? null : mb_trim($head);
+        $headSeen = null !== $head && $head === $from?->entryHash;
 
         foreach ($entries as $entry) {
             $id = is_numeric($entry['id'] ?? null) ? (int) $entry['id'] : null;
@@ -93,6 +98,7 @@ final readonly class ChainVerifier
             }
 
             $firstEntryId ??= $id;
+            $headSeen = $headSeen || $hash === $head;
             $expected = $hash;
             $lastHash = $hash;
             $report->lastEntryId = $id;
@@ -116,7 +122,7 @@ final readonly class ChainVerifier
         // Without entries, the chain ends where the last prune left it.
         $lastHash ??= [] === $prunes ? EntryHasher::GENESIS : $prunes[array_key_last($prunes)]->entryHash;
         $report->lastHash = $lastHash;
-        if (null !== $head && mb_trim($head) !== $lastHash) {
+        if (null !== $head && $head !== $lastHash && !$headSeen) {
             $report->add(new Violation(ViolationKind::HeadMismatch, 'The chain does not end with the hash of its head: entries at its end were deleted, or the head was modified.'));
         }
 

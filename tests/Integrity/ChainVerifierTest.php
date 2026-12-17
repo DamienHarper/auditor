@@ -89,6 +89,20 @@ final class ChainVerifierTest extends TestCase
         $this->assertFindings([[ViolationKind::HeadMismatch, null]], new ChainVerifier()->verify(self::TABLE, $entries, head: $head));
     }
 
+    public function testEntriesWrittenAfterTheHeadWasReadAreFine(): void
+    {
+        $entries = self::chain(5);
+
+        $this->assertTrue(new ChainVerifier()->verify(self::TABLE, $entries, head: $entries[2]['hash'])->isValid());
+    }
+
+    public function testAHeadOutsideOfTheChainIsFound(): void
+    {
+        $entries = self::chain(5);
+
+        $this->assertFindings([[ViolationKind::HeadMismatch, null]], new ChainVerifier()->verify(self::TABLE, $entries, head: hash('sha256', 'forged')));
+    }
+
     public function testAnEntryWrittenAroundTheChainIsFound(): void
     {
         $entries = self::chain(3);
