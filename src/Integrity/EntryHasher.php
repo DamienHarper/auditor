@@ -51,9 +51,9 @@ final class EntryHasher
      */
     public const array JSON_COLUMNS = ['diffs', 'extra_data', 'blame'];
 
-    private static ?\DateTimeZone $utc = null;
-
     private const int JSON_FLAGS = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR;
+
+    private static ?\DateTimeZone $utc = null;
 
     /**
      * Hash of an entry: SHA-256, in hexadecimal, of the previous hash, a line feed and the canonical form of the entry.
@@ -197,7 +197,7 @@ final class EntryHasher
             // A string without time zone, read as is: the time zone given here only avoids a conversion. The fraction
             // may have fewer than 6 digits: PostgreSQL drops its trailing zeros ("12:00:00.5").
             $utc = self::$utc ??= new \DateTimeZone('UTC');
-            $date = 19 === \strlen($value)
+            $date = 19 === mb_strlen($value)
                 ? \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', $value, $utc)
                 : \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s.u', $value, $utc);
             if ($date instanceof \DateTimeImmutable) {
