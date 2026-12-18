@@ -24,6 +24,8 @@
   },
   "suggest": {
     "ext-sodium": "Sign and verify the integrity checkpoints (Ed25519).",
+    "ext-openssl": "Verify the RFC 3161 timestamps of the integrity checkpoints.",
+    "psr/http-client-implementation": "Timestamp the integrity checkpoints with an RFC 3161 authority (with a psr/http-factory-implementation).",
     "damienharper/auditor-bundle": "Integrate auditor library in your Symfony projects."
   },
   "autoload": {
@@ -38,7 +40,10 @@
   },
   "require-dev": {
     "ext-pdo": "*",
+    "nyholm/psr7": "^1.8",
     "phpunit/phpunit": "^13.4",
+    "psr/http-client": "^1.0",
+    "psr/http-factory": "^1.1",
     "symfony/flex": "^2.4",
     "symfony/var-dumper": "^8.1"
   },

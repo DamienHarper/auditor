@@ -1,0 +1,92 @@
+<?php
+
+declare(strict_types=1);
+
+namespace DH\Auditor\Tests\Integrity\Anchor;
+
+use DH\Auditor\Exception\InvalidArgumentException;
+use DH\Auditor\Integrity\Anchor\NdjsonCheckpointLog;
+use DH\Auditor\Integrity\Checkpoint;
+use DH\Auditor\Integrity\CheckpointKind;
+use DH\Auditor\Integrity\EntryHasher;
+use DH\Auditor\Integrity\Timestamp\Timestamp;
+use PHPUnit\Framework\Attributes\Small;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * @internal
+ */
+#[Small]
+final class NdjsonCheckpointLogTest extends TestCase
+{
+    private string $path;
+
+    protected function setUp(): void
+    {
+        $this->path = sys_get_temp_dir().'/dh_auditor_anchor_'.bin2hex(random_bytes(4)).'.ndjson';
+    }
+
+    protected function tearDown(): void
+    {
+        @unlink($this->path);
+    }
+
+    public function testCheckpointsAreAppendedAndReadBack(): void
+    {
+        $log = new NdjsonCheckpointLog($this->path);
+        $first = new Checkpoint('post_audit', CheckpointKind::Seal, 3, str_repeat('a', 64), null, new \DateTimeImmutable('2026-12-17 21:00:00'), keyId: 'abcdef0123456789', signature: 'c2lnbmF0dXJl', id: 1, algorithm: 'ed25519');
+        $second = new Checkpoint('comment_audit', CheckpointKind::Prune, null, EntryHasher::GENESIS, null, new \DateTimeImmutable('2026-12-18 08:00:00'), ['deleted' => 4], id: 2, timestamps: [new Timestamp(Timestamp::RFC3161, 'tsa', 'dG9rZW4=')]);
+
+        $log->publish($first);
+        new NdjsonCheckpointLog($this->path)->publish($second);
+
+        $lines = file($this->path, FILE_IGNORE_NEW_LINES);
+        $this->assertIsArray($lines);
+        $this->assertCount(2, $lines);
+        $this->assertStringStartsWith('{"id":1,"audit_table":"post_audit","kind":"seal"', $lines[0]);
+
+        file_put_contents($this->path, "\n", FILE_APPEND);
+        $read = $log->read();
+        $this->assertCount(2, $read);
+        $this->assertSame($first->toRow(), $read[0]->toRow());
+        $this->assertSame(1, $read[0]->id);
+        $this->assertSame($second->toRow(), $read[1]->toRow());
+        $this->assertSame(2, $read[1]->id);
+    }
+
+    public function testAMissingFileCannotBeRead(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('cannot be read');
+
+        new NdjsonCheckpointLog($this->path)->read();
+    }
+
+    public function testALineThatIsNotJsonIsRefused(): void
+    {
+        file_put_contents($this->path, "not json\n");
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Line 1');
+
+        new NdjsonCheckpointLog($this->path)->read();
+    }
+
+    public function testALineThatIsNotACheckpointIsRefused(): void
+    {
+        file_put_contents($this->path, "\n{\"id\":1}\n");
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Line 2 of the checkpoint log');
+
+        new NdjsonCheckpointLog($this->path)->read();
+    }
+
+    public function testAFileThatCannotBeWrittenFails(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('cannot be opened for writing');
+
+        new NdjsonCheckpointLog(sys_get_temp_dir().'/missing-directory-'.bin2hex(random_bytes(4)).'/log.ndjson')->publish(new Checkpoint('post_audit', CheckpointKind::Seal, 1, EntryHasher::GENESIS, null, new \DateTimeImmutable()));
+    }
+}

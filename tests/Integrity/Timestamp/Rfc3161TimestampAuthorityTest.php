@@ -1,0 +1,178 @@
+<?php
+
+declare(strict_types=1);
+
+namespace DH\Auditor\Tests\Integrity\Timestamp;
+
+use DH\Auditor\Exception\TimestampException;
+use DH\Auditor\Integrity\Timestamp\Der;
+use DH\Auditor\Integrity\Timestamp\Rfc3161TimestampAuthority;
+use DH\Auditor\Integrity\Timestamp\Timestamp;
+use DH\Auditor\Integrity\Timestamp\TimestampStatus;
+use DH\Auditor\Integrity\Timestamp\TimestampVerifier;
+use DH\Auditor\Tests\Fixtures\Integrity\TestTsa;
+use Nyholm\Psr7\Factory\Psr17Factory;
+use Nyholm\Psr7\Response;
+use PHPUnit\Framework\Attributes\Small;
+use PHPUnit\Framework\TestCase;
+use Psr\Http\Client\ClientExceptionInterface;
+use Psr\Http\Client\ClientInterface;
+use Psr\Http\Message\RequestInterface;
+use Psr\Http\Message\ResponseInterface;
+
+/**
+ * @internal
+ */
+#[Small]
+final class Rfc3161TimestampAuthorityTest extends TestCase
+{
+    /**
+     * @var list<RequestInterface>
+     */
+    private array $requests = [];
+
+    protected function setUp(): void
+    {
+        if (!TestTsa::isAvailable()) {
+            $this->markTestSkipped('The openssl extension and command line tool are needed.');
+        }
+    }
+
+    public function testATimestampIsObtainedAndVerifies(): void
+    {
+        $hash = hash('sha256', 'checkpoint');
+        $authority = $this->authority(static fn (RequestInterface $request): ResponseInterface => new Response(200, ['Content-Type' => 'application/timestamp-reply'], TestTsa::respond((string) $request->getBody())), headers: ['Authorization' => 'Bearer secret']);
+
+        $timestamp = $authority->timestamp($hash);
+
+        $this->assertSame(Timestamp::RFC3161, $timestamp->type);
+        $this->assertSame('https://tsa.example/tsr', $timestamp->authority);
+        $this->assertSame(TimestampStatus::Valid, new TimestampVerifier([TestTsa::DIRECTORY.'/root.crt'])->verify($timestamp, $hash));
+
+        $request = $this->requests[0];
+        $this->assertSame('POST', $request->getMethod());
+        $this->assertSame('application/timestamp-query', $request->getHeaderLine('Content-Type'));
+        $this->assertSame('application/timestamp-reply', $request->getHeaderLine('Accept'));
+        $this->assertSame('Bearer secret', $request->getHeaderLine('Authorization'));
+    }
+
+    public function testThePolicyAndTheNameAreUsed(): void
+    {
+        $hash = hash('sha256', 'checkpoint');
+        $authority = $this->authority(static fn (RequestInterface $request): ResponseInterface => new Response(200, [], TestTsa::respond((string) $request->getBody())), policy: '1.2.3.4.5', name: 'Test TSA');
+
+        $timestamp = $authority->timestamp($hash);
+
+        $this->assertSame('Test TSA', $authority->getName());
+        $this->assertSame('Test TSA', $timestamp->authority);
+        $this->assertSame('1.2.3.4.5', TimestampVerifier::read($timestamp)?->policy);
+    }
+
+    public function testAnUnreachableAuthorityFails(): void
+    {
+        $authority = $this->authority(static fn (): never => throw new class('Connection refused') extends \RuntimeException implements ClientExceptionInterface {});
+
+        $this->expectException(TimestampException::class);
+        $this->expectExceptionMessage('cannot be reached: Connection refused');
+
+        $authority->timestamp(hash('sha256', 'checkpoint'));
+    }
+
+    public function testAnHttpErrorFails(): void
+    {
+        $this->expectException(TimestampException::class);
+        $this->expectExceptionMessage('HTTP status 503');
+
+        $this->authority(static fn (): ResponseInterface => new Response(503))->timestamp(hash('sha256', 'checkpoint'));
+    }
+
+    public function testARefusalFails(): void
+    {
+        // TimeStampResp with the status "rejection" (2) and no token
+        $refusal = Der::sequence(Der::sequence(Der::integer("\2")));
+
+        $this->expectException(TimestampException::class);
+        $this->expectExceptionMessage('refused the request (status 2)');
+
+        $this->authority(static fn (): ResponseInterface => new Response(200, [], $refusal))->timestamp(hash('sha256', 'checkpoint'));
+    }
+
+    public function testAnUnreadableAnswerFails(): void
+    {
+        $this->expectException(TimestampException::class);
+        $this->expectExceptionMessage('unreadable answer');
+
+        $this->authority(static fn (): ResponseInterface => new Response(200, [], '<html>'))->timestamp(hash('sha256', 'checkpoint'));
+    }
+
+    public function testAGrantedAnswerWithoutTokenFails(): void
+    {
+        $this->expectException(TimestampException::class);
+        $this->expectExceptionMessage('Missing time-stamp token');
+
+        $this->authority(static fn (): ResponseInterface => new Response(200, [], Der::sequence(Der::sequence(Der::integer("\0")))))->timestamp(hash('sha256', 'checkpoint'));
+    }
+
+    public function testATokenOfAnotherRequestFails(): void
+    {
+        // a replayed answer: the token of another request, for another hash and nonce
+        $replayed = TestTsa::respond(TestTsa::request(hash('sha256', 'another checkpoint')));
+
+        $this->expectException(TimestampException::class);
+        $this->expectExceptionMessage('token for another request');
+
+        $this->authority(static fn (): ResponseInterface => new Response(200, [], $replayed))->timestamp(hash('sha256', 'checkpoint'));
+    }
+
+    public function testATokenWithAnotherNonceFails(): void
+    {
+        // the same hash, from another request: its nonce differs
+        $hash = hash('sha256', 'checkpoint');
+        $replayed = TestTsa::respond(TestTsa::request($hash));
+
+        $this->expectException(TimestampException::class);
+        $this->expectExceptionMessage('token for another request');
+
+        $this->authority(static fn (): ResponseInterface => new Response(200, [], $replayed))->timestamp($hash);
+    }
+
+    public function testOnlyAHashCanBeTimestamped(): void
+    {
+        $this->expectException(TimestampException::class);
+
+        $this->authority(static fn (): ResponseInterface => new Response(200))->timestamp('checkpoint');
+    }
+
+    public function testAnInvalidPolicyFails(): void
+    {
+        $this->expectException(TimestampException::class);
+        $this->expectExceptionMessage('Invalid timestamp policy');
+
+        $this->authority(static fn (): ResponseInterface => new Response(200), policy: 'policy')->timestamp(hash('sha256', 'checkpoint'));
+    }
+
+    /**
+     * @param \Closure(RequestInterface): ResponseInterface $handler
+     * @param array<string, string>                         $headers
+     */
+    private function authority(\Closure $handler, ?string $policy = null, ?string $name = null, array $headers = []): Rfc3161TimestampAuthority
+    {
+        $factory = new Psr17Factory();
+        $client = new class($handler, $this->requests) implements ClientInterface {
+            /**
+             * @param \Closure(RequestInterface): ResponseInterface $handler
+             * @param list<RequestInterface>                        $requests
+             */
+            public function __construct(private readonly \Closure $handler, private array &$requests) {}
+
+            public function sendRequest(RequestInterface $request): ResponseInterface
+            {
+                $this->requests[] = $request;
+
+                return ($this->handler)($request);
+            }
+        };
+
+        return new Rfc3161TimestampAuthority('https://tsa.example/tsr', $client, $factory, $factory, $policy, $name, $headers);
+    }
+}

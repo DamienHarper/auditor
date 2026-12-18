@@ -26,13 +26,16 @@ final class IntegrityReport
     private int $violationCount = 0;
 
     /**
-     * @param string $auditTable              name of the audit table
-     * @param int    $entries                 number of chained entries checked
-     * @param int    $entriesBeforeActivation number of entries written before the chain started
-     * @param int    $redactedEntries         number of entries rewritten under a redaction checkpoint
-     * @param int    $checkpoints             number of checkpoints checked
-     * @param ?int   $lastEntryId             id of the last chained entry
-     * @param string $lastHash                hash of the last chained entry (EntryHasher::GENESIS when there is none)
+     * @param string              $auditTable              name of the audit table
+     * @param int                 $entries                 number of chained entries checked
+     * @param int                 $entriesBeforeActivation number of entries written before the chain started
+     * @param int                 $redactedEntries         number of entries rewritten under a redaction checkpoint
+     * @param int                 $checkpoints             number of checkpoints checked
+     * @param ?int                $lastEntryId             id of the last chained entry
+     * @param string              $lastHash                hash of the last chained entry (EntryHasher::GENESIS when there is none)
+     * @param int                 $timestampedCheckpoints  number of checkpoints with a valid timestamp
+     * @param ?\DateTimeImmutable $lastTimestamp           date of the latest valid timestamp (UTC)
+     * @param int                 $anchoredCheckpoints     number of checkpoints found identical in the anchored copy
      */
     public function __construct(
         public readonly string $auditTable,
@@ -42,6 +45,9 @@ final class IntegrityReport
         public int $checkpoints = 0,
         public ?int $lastEntryId = null,
         public string $lastHash = EntryHasher::GENESIS,
+        public int $timestampedCheckpoints = 0,
+        public ?\DateTimeImmutable $lastTimestamp = null,
+        public int $anchoredCheckpoints = 0,
     ) {}
 
     public function add(Violation $violation): void
@@ -90,7 +96,7 @@ final class IntegrityReport
     }
 
     /**
-     * @return array{table: string, valid: bool, entries: int, entries_before_activation: int, redacted_entries: int, checkpoints: int, last_entry_id: ?int, last_hash: string, violation_count: int, violations: list<array{kind: string, message: string, entry_id: ?int, checkpoint_id: ?int}>, notices: list<array{kind: string, message: string, entry_id: ?int, checkpoint_id: ?int}>}
+     * @return array{table: string, valid: bool, entries: int, entries_before_activation: int, redacted_entries: int, checkpoints: int, last_entry_id: ?int, last_hash: string, timestamped_checkpoints: int, last_timestamp: ?string, anchored_checkpoints: int, violation_count: int, violations: list<array{kind: string, message: string, entry_id: ?int, checkpoint_id: ?int}>, notices: list<array{kind: string, message: string, entry_id: ?int, checkpoint_id: ?int}>}
      */
     public function toArray(): array
     {
@@ -103,6 +109,9 @@ final class IntegrityReport
             'checkpoints' => $this->checkpoints,
             'last_entry_id' => $this->lastEntryId,
             'last_hash' => $this->lastHash,
+            'timestamped_checkpoints' => $this->timestampedCheckpoints,
+            'last_timestamp' => $this->lastTimestamp?->format(\DateTimeInterface::ATOM),
+            'anchored_checkpoints' => $this->anchoredCheckpoints,
             'violation_count' => $this->violationCount,
             'violations' => array_map(static fn (Violation $violation): array => $violation->toArray(), $this->violations),
             'notices' => array_map(static fn (Violation $violation): array => $violation->toArray(), $this->notices),

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace DH\Auditor\Integrity;
 
 use DH\Auditor\Exception\InvalidArgumentException;
+use DH\Auditor\Integrity\Timestamp\TimestampStatus;
+use DH\Auditor\Integrity\Timestamp\TimestampVerifier;
 use DH\Auditor\Tests\Integrity\ChainVerifierTest;
 
 /**
@@ -17,27 +19,39 @@ use DH\Auditor\Tests\Integrity\ChainVerifierTest;
  * The head is read before the entries: entries written in between continue the chain after it, the head is then the
  * hash of one of the entries read instead of the last one.
  *
+ * The timestamps of the checkpoints are checked with the timestamp verifier, and the checkpoints against the copy kept
+ * outside the database (the anchor) when one is given: a checkpoint of the copy must be in the database, unchanged.
+ *
  * @see ChainVerifierTest
  */
 final readonly class ChainVerifier
 {
     /**
-     * @param null|CheckpointSigner $signer verifies the signatures of the checkpoints; null when no verify key is set
+     * @param null|CheckpointSigner  $signer            verifies the signatures of the checkpoints; null when no verify key is set
+     * @param null|TimestampVerifier $timestampVerifier verifies the timestamps of the checkpoints; null not to check them
      */
-    public function __construct(private ?CheckpointSigner $signer = null) {}
+    public function __construct(
+        private ?CheckpointSigner $signer = null,
+        private ?TimestampVerifier $timestampVerifier = null,
+    ) {}
 
     /**
      * @param iterable<array<string, mixed>> $entries     entries of the table, in id order (from the one after $from)
      * @param list<Checkpoint>               $checkpoints every checkpoint of the table, in the order they were written
      * @param null|string                    $head        hash held by the chain head of the table, read before the entries, null not to check it
      * @param null|Checkpoint                $from        seal from which to verify: the entries given follow it
+     * @param null|list<Checkpoint>          $anchored    the checkpoints of the copy kept outside the database (of every table), null when there is none
      */
-    public function verify(string $auditTable, iterable $entries, array $checkpoints = [], ?string $head = null, ?Checkpoint $from = null): IntegrityReport
+    public function verify(string $auditTable, iterable $entries, array $checkpoints = [], ?string $head = null, ?Checkpoint $from = null, ?array $anchored = null): IntegrityReport
     {
         $report = new IntegrityReport($auditTable);
 
         // a checkpoint only names chained entries: an entry from the first one it names on cannot be unchained
         [$prunes, $redactions, $seals, $firstCheckpointedId] = $this->checkCheckpoints($report, $auditTable, $checkpoints);
+        $this->checkTimestamps($report, $auditTable, $checkpoints);
+        if (null !== $anchored) {
+            $this->checkAnchor($report, $auditTable, $checkpoints, $anchored);
+        }
 
         $started = $from instanceof Checkpoint;
         $expected = $from?->entryHash;
@@ -195,6 +209,99 @@ final readonly class ChainVerifier
         }
 
         return [$prunes, $redactions, $seals, $firstEntryId];
+    }
+
+    /**
+     * Checks the timestamps of the checkpoints of the table.
+     *
+     * @param list<Checkpoint> $checkpoints
+     *
+     * @throws \JsonException
+     */
+    private function checkTimestamps(IntegrityReport $report, string $auditTable, array $checkpoints): void
+    {
+        $unverified = 0;
+        foreach ($checkpoints as $checkpoint) {
+            if ([] === $checkpoint->timestamps || mb_strtolower($checkpoint->auditTable) !== mb_strtolower($auditTable)) {
+                continue;
+            }
+
+            if (!$this->timestampVerifier instanceof TimestampVerifier) {
+                $unverified += \count($checkpoint->timestamps);
+
+                continue;
+            }
+
+            $valid = false;
+            foreach ($checkpoint->timestamps as $timestamp) {
+                $violation = match ($this->timestampVerifier->verify($timestamp, $checkpoint->hash())) {
+                    TimestampStatus::Valid => null,
+                    TimestampStatus::Invalid => new Violation(ViolationKind::InvalidTimestamp, \sprintf('The timestamp of checkpoint #%s by %s is invalid: the timestamp or the checkpoint was modified.', $checkpoint->id ?? '?', $timestamp->authority), checkpointId: $checkpoint->id),
+                    TimestampStatus::Untrusted => new Violation(ViolationKind::UntrustedTimestamp, \sprintf('The timestamp of checkpoint #%s by %s is not signed by a trusted time-stamping certificate (or the certificate has expired).', $checkpoint->id ?? '?', $timestamp->authority), checkpointId: $checkpoint->id),
+                    TimestampStatus::Unverified, TimestampStatus::UnsupportedType => false,
+                };
+
+                if (false === $violation) {
+                    ++$unverified;
+                } elseif ($violation instanceof Violation) {
+                    $report->add($violation);
+                } else {
+                    $valid = true;
+                    $genTime = TimestampVerifier::read($timestamp)?->genTime;
+                    if ($genTime instanceof \DateTimeImmutable && (!$report->lastTimestamp instanceof \DateTimeImmutable || $genTime > $report->lastTimestamp)) {
+                        $report->lastTimestamp = $genTime;
+                    }
+                }
+            }
+
+            if ($valid) {
+                ++$report->timestampedCheckpoints;
+            }
+        }
+
+        if ($unverified > 0) {
+            $report->add(new Violation(ViolationKind::UnverifiedTimestamps, \sprintf('%d timestamps were not verified: no trusted certificate is configured, or their kind is not supported.', $unverified)));
+        }
+    }
+
+    /**
+     * Checks that every checkpoint of the table in the anchored copy is in the database, unchanged.
+     *
+     * @param list<Checkpoint> $checkpoints
+     * @param list<Checkpoint> $anchored
+     *
+     * @throws \JsonException
+     */
+    private function checkAnchor(IntegrityReport $report, string $auditTable, array $checkpoints, array $anchored): void
+    {
+        $stored = [];
+        foreach ($checkpoints as $checkpoint) {
+            if (mb_strtolower($checkpoint->auditTable) === mb_strtolower($auditTable)) {
+                $stored[$checkpoint->id ?? $checkpoint->hash()] = $checkpoint;
+            }
+        }
+
+        $lastAnchoredId = null;
+        foreach ($anchored as $copy) {
+            if (mb_strtolower($copy->auditTable) !== mb_strtolower($auditTable)) {
+                continue;
+            }
+
+            $checkpoint = $stored[$copy->id ?? $copy->hash()] ?? null;
+            if (!$checkpoint instanceof Checkpoint || $checkpoint->payload() !== $copy->payload() || $checkpoint->signature !== $copy->signature) {
+                $report->add(new Violation(ViolationKind::AnchorMismatch, \sprintf('Checkpoint #%s of the anchored copy is %s the database: checkpoints were deleted or rewritten.', $copy->id ?? '?', $checkpoint instanceof Checkpoint ? 'different in' : 'missing from'), checkpointId: $copy->id));
+
+                continue;
+            }
+
+            ++$report->anchoredCheckpoints;
+            $lastAnchoredId = max($lastAnchoredId ?? 0, $copy->id ?? 0);
+        }
+
+        $unanchored = \count(array_filter($stored, static fn (Checkpoint $checkpoint): bool => null === $lastAnchoredId || ($checkpoint->id ?? 0) > $lastAnchoredId));
+        if ($unanchored > 0) {
+            $report->add(new Violation(ViolationKind::UnanchoredCheckpoints, \sprintf('%d checkpoints are not in the anchored copy: written after it, or not published.', $unanchored)));
+        }
     }
 
     /**

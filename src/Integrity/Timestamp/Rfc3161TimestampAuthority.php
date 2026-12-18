@@ -1,0 +1,145 @@
+<?php
+
+declare(strict_types=1);
+
+namespace DH\Auditor\Integrity\Timestamp;
+
+use DH\Auditor\Exception\InvalidArgumentException;
+use DH\Auditor\Exception\TimestampException;
+use DH\Auditor\Tests\Integrity\Timestamp\Rfc3161TimestampAuthorityTest;
+use Psr\Http\Client\ClientExceptionInterface;
+use Psr\Http\Client\ClientInterface;
+use Psr\Http\Message\RequestFactoryInterface;
+use Psr\Http\Message\StreamFactoryInterface;
+
+/**
+ * Timestamps with an RFC 3161 time-stamping authority (TSA) over HTTP, through any PSR-18 client.
+ *
+ * The request asks for the certificate of the authority in the token (certReq), so that the token can be verified
+ * with the root certificates alone, and carries a nonce, checked in the answer with the message imprint.
+ *
+ * @see Rfc3161TimestampAuthorityTest
+ */
+final readonly class Rfc3161TimestampAuthority implements TimestampAuthorityInterface
+{
+    /**
+     * @param string                $url     URL of the authority
+     * @param null|string           $policy  policy to ask for (object identifier), null for the default one
+     * @param null|string           $name    name stored with the timestamps, the URL by default
+     * @param array<string, string> $headers additional HTTP headers (an authorization, for a paid authority)
+     */
+    public function __construct(
+        private string $url,
+        private ClientInterface $client,
+        private RequestFactoryInterface $requestFactory,
+        private StreamFactoryInterface $streamFactory,
+        private ?string $policy = null,
+        private ?string $name = null,
+        private array $headers = [],
+    ) {}
+
+    public function getName(): string
+    {
+        return $this->name ?? $this->url;
+    }
+
+    public function timestamp(string $hash): Timestamp
+    {
+        if (1 !== preg_match('/^[0-9a-f]{64}$/D', $hash)) {
+            throw new TimestampException('Only a hexadecimal SHA-256 can be timestamped.');
+        }
+
+        $nonce = random_bytes(8);
+        $request = $this->requestFactory->createRequest('POST', $this->url)
+            ->withHeader('Content-Type', 'application/timestamp-query')
+            ->withHeader('Accept', 'application/timestamp-reply')
+            ->withBody($this->streamFactory->createStream($this->request($hash, $nonce)))
+        ;
+        foreach ($this->headers as $header => $value) {
+            $request = $request->withHeader($header, $value);
+        }
+
+        try {
+            $response = $this->client->sendRequest($request);
+        } catch (ClientExceptionInterface $clientException) {
+            throw new TimestampException(\sprintf('The timestamp authority %s cannot be reached: %s', $this->getName(), $clientException->getMessage()), 0, $clientException);
+        }
+
+        if (200 !== $response->getStatusCode()) {
+            throw new TimestampException(\sprintf('The timestamp authority %s answered with HTTP status %d.', $this->getName(), $response->getStatusCode()));
+        }
+
+        try {
+            $token = $this->token((string) $response->getBody());
+            $parsed = TimestampToken::fromDer($token);
+        } catch (InvalidArgumentException $invalidArgumentException) {
+            throw new TimestampException(\sprintf('The timestamp authority %s gave an unreadable answer: %s', $this->getName(), $invalidArgumentException->getMessage()), 0, $invalidArgumentException);
+        }
+
+        if (!$parsed->covers($hash) || $parsed->nonce !== bin2hex(mb_ltrim($nonce, "\0", '8bit'))) {
+            throw new TimestampException(\sprintf('The timestamp authority %s answered with a token for another request.', $this->getName()));
+        }
+
+        return new Timestamp(Timestamp::RFC3161, $this->getName(), base64_encode($token));
+    }
+
+    /**
+     * TimeStampReq ::= SEQUENCE { version 1, messageImprint, reqPolicy?, nonce, certReq TRUE }.
+     *
+     * @throws TimestampException when the policy is not an object identifier
+     */
+    private function request(string $hash, string $nonce): string
+    {
+        try {
+            $policy = null === $this->policy ? '' : Der::oid($this->policy);
+            $algorithm = Der::sequence(Der::oid(TimestampToken::OID_SHA256), Der::null());
+        } catch (InvalidArgumentException $invalidArgumentException) {
+            throw new TimestampException(\sprintf('Invalid timestamp policy: %s', $invalidArgumentException->getMessage()), 0, $invalidArgumentException);
+        }
+
+        return Der::sequence(
+            Der::integer("\1"),
+            Der::sequence($algorithm, Der::octetString((string) hex2bin($hash))),
+            $policy,
+            Der::integer($nonce),
+            Der::boolean(true),
+        );
+    }
+
+    /**
+     * The token of a TimeStampResp ::= SEQUENCE { status PKIStatusInfo, timeStampToken? }.
+     *
+     * @throws InvalidArgumentException when the answer cannot be read
+     * @throws TimestampException       when the authority refused the request
+     */
+    private function token(string $response): string
+    {
+        [, $content] = Der::readOne($response, Der::SEQUENCE);
+        $parts = Der::children($content);
+        if ([] === $parts || Der::SEQUENCE !== $parts[0][0]) {
+            throw new InvalidArgumentException('Missing status.');
+        }
+
+        $status = Der::children($parts[0][1]);
+        if ([] === $status || Der::INTEGER !== $status[0][0]) {
+            throw new InvalidArgumentException('Missing status.');
+        }
+
+        // 0 granted, 1 granted with modifications; anything else is a refusal
+        $bytes = mb_ltrim($status[0][1], "\0", '8bit');
+        $code = match (mb_strlen($bytes, '8bit')) {
+            0 => 0,
+            1 => \ord($bytes),
+            default => -1,
+        };
+        if (0 !== $code && 1 !== $code) {
+            throw new TimestampException(\sprintf('The timestamp authority %s refused the request (status %d).', $this->getName(), $code));
+        }
+
+        if (!isset($parts[1])) {
+            throw new InvalidArgumentException('Missing time-stamp token.');
+        }
+
+        return $parts[1][2];
+    }
+}

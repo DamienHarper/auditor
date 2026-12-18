@@ -60,6 +60,24 @@ enum ViolationKind: string
     case UnsignedCheckpoint = 'unsigned_checkpoint';
 
     /**
+     * A timestamp of a checkpoint is unreadable, about something else, or its signature is invalid: the timestamp or
+     * the checkpoint was modified.
+     */
+    case InvalidTimestamp = 'invalid_timestamp';
+
+    /**
+     * A timestamp of a checkpoint is signed by a certificate that does not chain to a trusted one (or has expired since),
+     * or that is not a time-stamping certificate.
+     */
+    case UntrustedTimestamp = 'untrusted_timestamp';
+
+    /**
+     * A checkpoint of the copy kept outside the database (the anchor) is missing from the database, or differs:
+     * checkpoints were deleted or rewritten.
+     */
+    case AnchorMismatch = 'anchor_mismatch';
+
+    /**
      * Notice: no verify key is configured, the signatures of the checkpoints were not checked.
      */
     case UnverifiedCheckpoints = 'unverified_checkpoints';
@@ -70,10 +88,21 @@ enum ViolationKind: string
     case EntriesBeforeActivation = 'entries_before_activation';
 
     /**
+     * Notice: timestamps were not fully checked (no timestamp verifier or no trusted certificate configured, or a kind
+     * of timestamp this version cannot verify).
+     */
+    case UnverifiedTimestamps = 'unverified_timestamps';
+
+    /**
+     * Notice: checkpoints of the database are not in the anchored copy yet (written after it, or not published).
+     */
+    case UnanchoredCheckpoints = 'unanchored_checkpoints';
+
+    /**
      * Whether this is a notice, which does not make the verification fail.
      */
     public function isNotice(): bool
     {
-        return self::UnverifiedCheckpoints === $this || self::EntriesBeforeActivation === $this;
+        return \in_array($this, [self::UnverifiedCheckpoints, self::EntriesBeforeActivation, self::UnverifiedTimestamps, self::UnanchoredCheckpoints], true);
     }
 }

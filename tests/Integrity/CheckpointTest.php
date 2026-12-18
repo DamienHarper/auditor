@@ -8,6 +8,7 @@ use DH\Auditor\Exception\InvalidArgumentException;
 use DH\Auditor\Integrity\Checkpoint;
 use DH\Auditor\Integrity\CheckpointKind;
 use DH\Auditor\Integrity\EntryHasher;
+use DH\Auditor\Integrity\Timestamp\Timestamp;
 use PHPUnit\Framework\Attributes\Small;
 use PHPUnit\Framework\TestCase;
 
@@ -58,6 +59,42 @@ final class CheckpointTest extends TestCase
         $this->assertSame('ed25519', $read->algorithm);
         $this->assertSame($checkpoint->toRow(), $read->toRow());
         $this->assertSame($checkpoint->payload(), $read->payload());
+    }
+
+    public function testTimestampsAreStoredBesideThePayload(): void
+    {
+        $checkpoint = new Checkpoint('post_audit', CheckpointKind::Seal, 5, str_repeat('a', 64), null, new \DateTimeImmutable('2026-12-17 21:00:00'), keyId: 'abcdef0123456789', signature: 'c2lnbmF0dXJl', algorithm: 'ed25519');
+        $timestamped = $checkpoint->withTimestamp(new Timestamp(Timestamp::RFC3161, 'https://tsa.example', 'dG9rZW4='))->withId(7)->withSignature('abcdef0123456789', 'c2lnbmF0dXJl');
+
+        $this->assertNull($checkpoint->toRow()['timestamps']);
+        $this->assertFalse($checkpoint->isTimestampedBy('https://tsa.example'));
+        $this->assertTrue($timestamped->isTimestampedBy('https://tsa.example'));
+        $this->assertSame($checkpoint->payload(), $timestamped->payload(), 'timestamps are not part of the payload');
+        $this->assertSame('[{"authority":"https://tsa.example","token":"dG9rZW4=","type":"rfc3161"}]', $timestamped->toRow()['timestamps']);
+
+        $read = Checkpoint::fromRow($timestamped->toRow());
+        $this->assertSame($timestamped->timestampsColumn(), $read->timestampsColumn());
+
+        // a decoded JSON column (a cast)
+        $this->assertSame($timestamped->timestampsColumn(), Checkpoint::fromRow(['timestamps' => [['type' => 'rfc3161', 'authority' => 'https://tsa.example', 'token' => 'dG9rZW4=']]] + $timestamped->toRow())->timestampsColumn());
+    }
+
+    public function testUnreadableTimestampsAreRefused(): void
+    {
+        $row = new Checkpoint('post_audit', CheckpointKind::Seal, 1, EntryHasher::GENESIS, null, new \DateTimeImmutable())->toRow();
+
+        $this->expectException(InvalidArgumentException::class);
+
+        Checkpoint::fromRow(['timestamps' => '[{"type":"rfc3161"}]'] + $row);
+    }
+
+    public function testTimestampsThatAreNotAListAreRefused(): void
+    {
+        $row = new Checkpoint('post_audit', CheckpointKind::Seal, 1, EntryHasher::GENESIS, null, new \DateTimeImmutable())->toRow();
+
+        $this->expectException(InvalidArgumentException::class);
+
+        Checkpoint::fromRow(['timestamps' => '{"type":"rfc3161"}'] + $row);
     }
 
     public function testANullEntryAndAFirstCheckpointAreRead(): void

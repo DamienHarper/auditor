@@ -11,8 +11,11 @@ use DH\Auditor\Integrity\CheckpointSigner;
 use DH\Auditor\Integrity\EntryHasher;
 use DH\Auditor\Integrity\IntegrityReport;
 use DH\Auditor\Integrity\KeyPair;
+use DH\Auditor\Integrity\Timestamp\Timestamp;
+use DH\Auditor\Integrity\Timestamp\TimestampVerifier;
 use DH\Auditor\Integrity\Violation;
 use DH\Auditor\Integrity\ViolationKind;
+use DH\Auditor\Tests\Fixtures\Integrity\TestTsa;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\Attributes\Small;
 use PHPUnit\Framework\TestCase;
@@ -361,6 +364,80 @@ final class ChainVerifierTest extends TestCase
         $this->assertSame([ViolationKind::UnverifiedCheckpoints], array_map(static fn (Violation $violation): ViolationKind => $violation->kind, $report->getNotices()));
     }
 
+    public function testTimestampsAreChecked(): void
+    {
+        if (!TestTsa::isAvailable()) {
+            $this->markTestSkipped('The openssl extension and command line tool are needed.');
+        }
+
+        $entries = self::chain(2);
+        $first = self::checkpoint(CheckpointKind::Seal, 1, $entries[0]['hash'], null)->withId(1);
+        $first = $first->withTimestamp(new Timestamp(Timestamp::RFC3161, 'tsa', base64_encode(TestTsa::token($first->hash()))));
+        $second = self::checkpoint(CheckpointKind::Seal, 2, $entries[1]['hash'], $first->hash())->withId(2);
+        // the token of the first checkpoint, copied to the second
+        $copied = $second->withTimestamp($first->timestamps[0]);
+
+        $report = new ChainVerifier(timestampVerifier: new TimestampVerifier([TestTsa::DIRECTORY.'/root.crt']))->verify(self::TABLE, $entries, [$first, $second]);
+        $this->assertTrue($report->isValid());
+        $this->assertSame(1, $report->timestampedCheckpoints);
+        $this->assertInstanceOf(\DateTimeImmutable::class, $report->lastTimestamp);
+        $this->assertSame([ViolationKind::UnverifiedCheckpoints], self::noticeKinds($report));
+
+        $this->assertFindings([[ViolationKind::InvalidTimestamp, null]], new ChainVerifier(timestampVerifier: new TimestampVerifier([TestTsa::DIRECTORY.'/root.crt']))->verify(self::TABLE, $entries, [$first, $copied]));
+        $this->assertFindings([[ViolationKind::UntrustedTimestamp, null]], new ChainVerifier(timestampVerifier: new TimestampVerifier([TestTsa::DIRECTORY.'/other-root.crt']))->verify(self::TABLE, $entries, [$first, $second]));
+
+        // without trusted certificate, or without timestamp verifier: a notice
+        foreach ([new ChainVerifier(timestampVerifier: new TimestampVerifier()), new ChainVerifier()] as $verifier) {
+            $report = $verifier->verify(self::TABLE, $entries, [$first, $second]);
+            $this->assertTrue($report->isValid());
+            $this->assertSame(0, $report->timestampedCheckpoints);
+            $this->assertSame([ViolationKind::UnverifiedCheckpoints, ViolationKind::UnverifiedTimestamps], self::noticeKinds($report));
+        }
+
+        // another kind of proof: a notice
+        $other = $second->withTimestamp(new Timestamp('opentimestamps', 'calendar', 'AAAA'));
+        $report = new ChainVerifier(timestampVerifier: new TimestampVerifier([TestTsa::DIRECTORY.'/root.crt']))->verify(self::TABLE, $entries, [$first, $other]);
+        $this->assertTrue($report->isValid());
+        $this->assertSame([ViolationKind::UnverifiedCheckpoints, ViolationKind::UnverifiedTimestamps], self::noticeKinds($report));
+    }
+
+    public function testTheAnchoredCopyIsComparedWithTheCheckpoints(): void
+    {
+        $entries = self::chain(3);
+        $first = self::checkpoint(CheckpointKind::Seal, 1, $entries[0]['hash'], null)->withId(1);
+        $second = self::checkpoint(CheckpointKind::Seal, 2, $entries[1]['hash'], $first->hash())->withId(2);
+        $third = self::checkpoint(CheckpointKind::Seal, 3, $entries[2]['hash'], $second->hash())->withId(3);
+        $ofAnotherTable = new Checkpoint('comment_audit', CheckpointKind::Seal, 1, EntryHasher::GENESIS, null, new \DateTimeImmutable(), id: 9);
+
+        $report = new ChainVerifier()->verify(self::TABLE, $entries, [$first, $second, $third], anchored: [$first, $ofAnotherTable, $second, $third]);
+        $this->assertTrue($report->isValid());
+        $this->assertSame(3, $report->anchoredCheckpoints);
+        $this->assertSame([ViolationKind::UnverifiedCheckpoints], self::noticeKinds($report));
+
+        // the last checkpoint not published yet: a notice
+        $report = new ChainVerifier()->verify(self::TABLE, $entries, [$first, $second, $third], anchored: [$first, $second]);
+        $this->assertTrue($report->isValid());
+        $this->assertSame([ViolationKind::UnverifiedCheckpoints, ViolationKind::UnanchoredCheckpoints], self::noticeKinds($report));
+
+        // the last checkpoints deleted from the database, and the chain rewritten after the first: only the copy knows
+        $report = new ChainVerifier()->verify(self::TABLE, $entries, [$first], anchored: [$first, $second, $third]);
+        $this->assertSame([[ViolationKind::AnchorMismatch, 2], [ViolationKind::AnchorMismatch, 3]], array_map(static fn (Violation $violation): array => [$violation->kind, $violation->checkpointId], $report->getViolations()));
+        $this->assertSame(1, $report->anchoredCheckpoints);
+
+        // a checkpoint rewritten in the database (signed again with the same key, say)
+        $rewritten = new Checkpoint(self::TABLE, CheckpointKind::Seal, 2, $entries[1]['hash'], $first->hash(), new \DateTimeImmutable('2026-12-17 21:00:00'), ['rewritten' => true], id: 2);
+        $this->assertFindings([[ViolationKind::AnchorMismatch, null]], new ChainVerifier()->verify(self::TABLE, $entries, [$first, $rewritten], anchored: [$first, $second]));
+
+        // the signature differs
+        $resigned = $second->withSignature('abcdef0123456789', 'c2lnbmF0dXJl');
+        $this->assertFindings([[ViolationKind::AnchorMismatch, null]], new ChainVerifier()->verify(self::TABLE, $entries, [$first, $second], anchored: [$first, $resigned->withSignature('abcdef0123456789', 'b3RoZXI=')]));
+
+        // an empty copy: every checkpoint is unanchored
+        $report = new ChainVerifier()->verify(self::TABLE, $entries, [$first], anchored: []);
+        $this->assertTrue($report->isValid());
+        $this->assertSame([ViolationKind::UnverifiedCheckpoints, ViolationKind::UnanchoredCheckpoints], self::noticeKinds($report));
+    }
+
     public function testTheReportKeepsAThousandFindings(): void
     {
         $report = new IntegrityReport(self::TABLE);
@@ -404,6 +481,14 @@ final class ChainVerifierTest extends TestCase
     private static function checkpoint(CheckpointKind $kind, ?int $entryId, string $entryHash, ?string $previousHash, array $data = []): Checkpoint
     {
         return new Checkpoint(self::TABLE, $kind, $entryId, $entryHash, $previousHash, new \DateTimeImmutable('2026-12-17 21:00:00'), $data);
+    }
+
+    /**
+     * @return list<ViolationKind>
+     */
+    private static function noticeKinds(IntegrityReport $report): array
+    {
+        return array_map(static fn (Violation $violation): ViolationKind => $violation->kind, $report->getNotices());
     }
 
     /**
