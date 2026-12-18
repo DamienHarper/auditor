@@ -10,6 +10,9 @@ use DH\Auditor\Tests\Integrity\CheckpointSignerTest;
 /**
  * Signs and verifies the checkpoints with Ed25519 (ext-sodium).
  *
+ * The algorithm is written with each signature (Checkpoint::$algorithm) and covered by it: a checkpoint signed with an
+ * algorithm this version does not know is reported as such (written by a newer version, or tampered with).
+ *
  * Verifying needs only the public keys: an auditor can check the checkpoints without being able to forge one.
  * Several public keys are accepted, so that the signing key can be replaced without invalidating older checkpoints.
  *
@@ -17,6 +20,11 @@ use DH\Auditor\Tests\Integrity\CheckpointSignerTest;
  */
 final readonly class CheckpointSigner
 {
+    /**
+     * Algorithm of the signatures, as stored with each checkpoint.
+     */
+    public const string ALGORITHM = 'ed25519';
+
     private ?KeyPair $keyPair;
 
     /**
@@ -68,9 +76,9 @@ final readonly class CheckpointSigner
         $keyId = KeyPair::keyId($this->keyPair->publicKey);
         $raw = base64_decode($this->keyPair->secretKey, true);
         \assert(\is_string($raw) && '' !== $raw);
-        $unsigned = $checkpoint->withSignature($keyId, '');
+        $unsigned = $checkpoint->withSignature($keyId, '', self::ALGORITHM);
 
-        return $unsigned->withSignature($keyId, base64_encode(sodium_crypto_sign_detached($unsigned->payload(), $raw)));
+        return $unsigned->withSignature($keyId, base64_encode(sodium_crypto_sign_detached($unsigned->payload(), $raw)), self::ALGORITHM);
     }
 
     /**
@@ -80,6 +88,11 @@ final readonly class CheckpointSigner
     {
         if (null === $checkpoint->signature || '' === $checkpoint->signature || null === $checkpoint->keyId) {
             return SignatureStatus::Unsigned;
+        }
+
+        // sign() always writes the algorithm: a signature without one is checked as is, and cannot be valid
+        if (null !== $checkpoint->algorithm && self::ALGORITHM !== $checkpoint->algorithm) {
+            return SignatureStatus::UnsupportedAlgorithm;
         }
 
         $publicKey = $this->publicKeys[$checkpoint->keyId] ?? null;

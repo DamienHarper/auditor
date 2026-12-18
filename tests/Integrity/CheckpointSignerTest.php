@@ -28,6 +28,8 @@ final class CheckpointSignerTest extends TestCase
         $signed = new CheckpointSigner($keyPair->secretKey)->sign(self::checkpoint());
 
         $this->assertSame(KeyPair::keyId($keyPair->publicKey), $signed->keyId);
+        $this->assertSame(CheckpointSigner::ALGORITHM, $signed->algorithm);
+        $this->assertStringContainsString('"algorithm":"ed25519"', $signed->payload());
         $this->assertSame(SignatureStatus::Valid, new CheckpointSigner(verifyKeys: [$keyPair->publicKey])->verify($signed));
         $this->assertSame(SignatureStatus::Valid, new CheckpointSigner($keyPair->secretKey)->verify($signed));
     }
@@ -39,6 +41,23 @@ final class CheckpointSignerTest extends TestCase
         $forged = new Checkpoint($signed->auditTable, $signed->kind, 2, $signed->entryHash, $signed->previousHash, $signed->createdAt, $signed->data, $signed->keyId, $signed->signature);
 
         $this->assertSame(SignatureStatus::Invalid, new CheckpointSigner(verifyKeys: [$keyPair->publicKey])->verify($forged));
+    }
+
+    public function testTheAlgorithmIsCoveredByTheSignature(): void
+    {
+        $keyPair = KeyPair::generate();
+        $signed = new CheckpointSigner($keyPair->secretKey)->sign(self::checkpoint());
+        $withoutAlgorithm = new Checkpoint($signed->auditTable, $signed->kind, $signed->entryId, $signed->entryHash, $signed->previousHash, $signed->createdAt, $signed->data, $signed->keyId, $signed->signature);
+
+        $this->assertSame(SignatureStatus::Invalid, new CheckpointSigner(verifyKeys: [$keyPair->publicKey])->verify($withoutAlgorithm));
+    }
+
+    public function testAnotherAlgorithmIsUnsupported(): void
+    {
+        $keyPair = KeyPair::generate();
+        $signed = new CheckpointSigner($keyPair->secretKey)->sign(self::checkpoint());
+
+        $this->assertSame(SignatureStatus::UnsupportedAlgorithm, new CheckpointSigner(verifyKeys: [$keyPair->publicKey])->verify($signed->withSignature((string) $signed->keyId, (string) $signed->signature, 'ml-dsa-65')));
     }
 
     public function testASignatureThatIsNotOneIsInvalid(): void

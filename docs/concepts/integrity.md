@@ -126,6 +126,11 @@ algorithm): its owner could forge checkpoints, old ones included. None exists to
 is not threatened in practice. Copies of the checkpoints kept outside the database (a write-once storage, a
 timestamping authority) keep their value: forging a checkpoint would also mean rewriting them.
 
+The algorithm is stored with each checkpoint and covered by its signature, so that a post-quantum or hybrid signature
+(Ed25519 with ML-DSA, as the French ANSSI recommends) can be added later without changing the format. A checkpoint
+signed with an algorithm the installed version does not know is reported as `unsupported_algorithm`: it was written by
+a newer version, or tampered with, and the verification fails until a version that knows it reads it.
+
 ## ✂️ Retention and erasure
 
 - **Retention**: on a chained table, the pruning removes only the **start** of the chain (the entries before the
@@ -165,8 +170,8 @@ from a row, in any language. Version `1`:
 
 A checkpoint is signed over the same kind of canonical JSON: `v`, `table`, `kind` (`seal`, `prune`, `redaction`),
 `entry_id`, `entry_hash`, `previous_hash` (the SHA-256 of the previous checkpoint payload of the table), `data`,
-`created_at` (`Y-m-d H:i:s`) and `key_id` (the first 16 hexadecimal characters of the SHA-256 of the raw public key).
-The signature is an Ed25519 detached signature of that payload, base64 encoded.
+`created_at` (`Y-m-d H:i:s`), `key_id` (the first 16 hexadecimal characters of the SHA-256 of the raw public key) and
+`algorithm` (`ed25519`). The signature is an Ed25519 detached signature of that payload, base64 encoded.
 
 ## 🧩 API
 

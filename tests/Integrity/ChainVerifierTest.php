@@ -343,7 +343,10 @@ final class ChainVerifierTest extends TestCase
         $other = new CheckpointSigner(KeyPair::generate()->secretKey)->sign(self::checkpoint(CheckpointKind::Seal, 2, $entries[1]['hash'], $first->hash()))->withId(2);
         $this->assertFindings([[ViolationKind::UnknownKey, null]], $verifier->verify(self::TABLE, $entries, [$first, $other]));
 
-        $forged = new Checkpoint(self::TABLE, CheckpointKind::Seal, 2, $entries[1]['hash'], $first->hash(), new \DateTimeImmutable('2026-12-18 00:00:00'), [], $second->keyId, $second->signature, 2);
+        $newer = $second->withSignature((string) $second->keyId, (string) $second->signature, 'ml-dsa-65');
+        $this->assertFindings([[ViolationKind::UnsupportedAlgorithm, null]], $verifier->verify(self::TABLE, $entries, [$first, $newer]));
+
+        $forged = new Checkpoint(self::TABLE, CheckpointKind::Seal, 2, $entries[1]['hash'], $first->hash(), new \DateTimeImmutable('2026-12-18 00:00:00'), [], $second->keyId, $second->signature, 2, $second->algorithm);
         $this->assertFindings([[ViolationKind::InvalidSignature, null]], $verifier->verify(self::TABLE, $entries, [$first, $forged]));
     }
 

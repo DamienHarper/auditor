@@ -9,10 +9,12 @@ use DH\Auditor\Tests\Integrity\CheckpointTest;
 
 /**
  * A checkpoint of a chained audit table: a statement on its chain (see CheckpointKind), linked to the previous
- * checkpoint of the table by its hash and signed with an Ed25519 key.
+ * checkpoint of the table by its hash and signed (see CheckpointSigner).
  *
  * The signed payload is the canonical JSON of every property but the id and the signature, keys sorted; the date is
- * kept to the second, the precision of every database.
+ * kept to the second, the precision of every database. The algorithm of the signature is part of it, so that another
+ * one (a post-quantum or hybrid signature) can be added without changing the format, nor be used to forge a checkpoint
+ * signed with the first.
  *
  * @see CheckpointTest
  */
@@ -27,8 +29,9 @@ final readonly class Checkpoint
      * @param null|string          $previousHash hash of the previous checkpoint of the table, null for the first one
      * @param array<string, mixed> $data         details of the checkpoint (number of deleted entries, redacted hash…)
      * @param null|string          $keyId        identifier of the signing key (KeyPair::keyId())
-     * @param null|string          $signature    Ed25519 signature of the payload, base64 encoded
+     * @param null|string          $signature    signature of the payload, base64 encoded
      * @param null|int             $id           id of the stored checkpoint
+     * @param null|string          $algorithm    algorithm of the signature (CheckpointSigner::ALGORITHM)
      *
      * @throws InvalidArgumentException when a hash is not 64 hexadecimal characters
      */
@@ -43,6 +46,7 @@ final readonly class Checkpoint
         public ?string $keyId = null,
         public ?string $signature = null,
         public ?int $id = null,
+        public ?string $algorithm = null,
     ) {
         if (!EntryHasher::isHash($entryHash) || (null !== $previousHash && !EntryHasher::isHash($previousHash))) {
             throw new InvalidArgumentException('The hashes of a checkpoint must be 64 hexadecimal characters.');
@@ -72,6 +76,7 @@ final readonly class Checkpoint
             'data' => $this->data,
             'created_at' => $this->createdAt->format('Y-m-d H:i:s'),
             'key_id' => $this->keyId,
+            'algorithm' => $this->algorithm,
         ]);
     }
 
@@ -85,20 +90,20 @@ final readonly class Checkpoint
         return hash('sha256', $this->payload());
     }
 
-    public function withSignature(string $keyId, string $signature): self
+    public function withSignature(string $keyId, string $signature, string $algorithm = CheckpointSigner::ALGORITHM): self
     {
-        return new self($this->auditTable, $this->kind, $this->entryId, $this->entryHash, $this->previousHash, $this->createdAt, $this->data, $keyId, $signature, $this->id);
+        return new self($this->auditTable, $this->kind, $this->entryId, $this->entryHash, $this->previousHash, $this->createdAt, $this->data, $keyId, $signature, $this->id, $algorithm);
     }
 
     public function withId(int $id): self
     {
-        return new self($this->auditTable, $this->kind, $this->entryId, $this->entryHash, $this->previousHash, $this->createdAt, $this->data, $this->keyId, $this->signature, $id);
+        return new self($this->auditTable, $this->kind, $this->entryId, $this->entryHash, $this->previousHash, $this->createdAt, $this->data, $this->keyId, $this->signature, $id, $this->algorithm);
     }
 
     /**
      * The columns of a stored checkpoint (without id). The date is written "Y-m-d H:i:s".
      *
-     * @return array{audit_table: string, kind: string, entry_id: ?int, entry_hash: string, previous_hash: ?string, data: string, key_id: ?string, signature: ?string, created_at: string}
+     * @return array{audit_table: string, kind: string, entry_id: ?int, entry_hash: string, previous_hash: ?string, data: string, key_id: ?string, algorithm: ?string, signature: ?string, created_at: string}
      *
      * @throws \JsonException
      */
@@ -112,6 +117,7 @@ final readonly class Checkpoint
             'previous_hash' => $this->previousHash,
             'data' => EntryHasher::encode($this->data),
             'key_id' => $this->keyId,
+            'algorithm' => $this->algorithm,
             'signature' => $this->signature,
             'created_at' => $this->createdAt->format('Y-m-d H:i:s'),
         ];
@@ -147,6 +153,7 @@ final readonly class Checkpoint
             \is_string($row['key_id'] ?? null) ? mb_trim($row['key_id']) : null,
             \is_string($row['signature'] ?? null) ? $row['signature'] : null,
             self::nullableInt($row['id'] ?? null),
+            \is_string($row['algorithm'] ?? null) ? mb_trim($row['algorithm']) : null,
         );
     }
 

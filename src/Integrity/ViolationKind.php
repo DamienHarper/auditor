@@ -49,6 +49,12 @@ enum ViolationKind: string
     case UnknownKey = 'unknown_key';
 
     /**
+     * A checkpoint is signed with an algorithm this version cannot verify: it was written by a newer version, or
+     * tampered with.
+     */
+    case UnsupportedAlgorithm = 'unsupported_algorithm';
+
+    /**
      * A checkpoint is not signed although verify keys are configured.
      */
     case UnsignedCheckpoint = 'unsigned_checkpoint';

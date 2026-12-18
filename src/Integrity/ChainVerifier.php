@@ -167,6 +167,7 @@ final readonly class ChainVerifier
                     SignatureStatus::Valid => null,
                     SignatureStatus::Invalid => new Violation(ViolationKind::InvalidSignature, \sprintf('The signature of checkpoint #%s is invalid: the checkpoint was modified.', $checkpoint->id ?? '?'), checkpointId: $checkpoint->id),
                     SignatureStatus::UnknownKey => new Violation(ViolationKind::UnknownKey, \sprintf('Checkpoint #%s is signed with key "%s", which is not a verify key.', $checkpoint->id ?? '?', $checkpoint->keyId ?? ''), checkpointId: $checkpoint->id),
+                    SignatureStatus::UnsupportedAlgorithm => new Violation(ViolationKind::UnsupportedAlgorithm, \sprintf('Checkpoint #%s is signed with the "%s" algorithm, which this version cannot verify: written by a newer version, or tampered with.', $checkpoint->id ?? '?', $checkpoint->algorithm ?? ''), checkpointId: $checkpoint->id),
                     SignatureStatus::Unsigned => new Violation(ViolationKind::UnsignedCheckpoint, \sprintf('Checkpoint #%s is not signed.', $checkpoint->id ?? '?'), checkpointId: $checkpoint->id),
                 };
                 if ($violation instanceof Violation) {

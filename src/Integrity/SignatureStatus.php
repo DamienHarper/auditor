@@ -19,4 +19,9 @@ enum SignatureStatus: string
     case UnknownKey = 'unknown_key';
 
     case Unsigned = 'unsigned';
+
+    /**
+     * Signed with an algorithm this version cannot verify: written by a newer version, or tampered with.
+     */
+    case UnsupportedAlgorithm = 'unsupported_algorithm';
 }
