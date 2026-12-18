@@ -17,6 +17,56 @@ must have the same setting, and the providers refuse a configuration where they 
 the entries written while integrity is off carry no hash, and once it is on again `audit:verify` reports each of them
 as an unchained entry, since nothing protects them.
 
+## 🎯 When to use it
+
+Integrity answers one question: *can you show that nobody changed the history after it was written?* It is worth its
+cost on the tables whose history is **evidence**, the ones an auditor, a regulator, a court or an incident review
+may ask you to prove:
+
+- money: payments, invoices, refunds, balances, prices;
+- access: users, roles, permissions, API keys, who granted what;
+- consent and legal records: terms accepted, contracts, approvals, signatures;
+- sensitive records: medical, HR, the configuration of a regulated system.
+
+It is the requirement of most logging texts (PCI DSS 10.3, ISO 27001 A.5.28, NIST AU-9, DORA, the CNIL logging
+recommendation; see [Compliance](../compliance.md)). The threat is someone who can write to the database (an
+administrator, a compromised application account, a manual fix gone wrong) changing an entry afterwards: integrity
+does not prevent it, it makes it detectable, and the database permissions remain the first barrier.
+
+It is less useful on high-volume tables whose history is not evidence (sessions, counters, technical logs, an
+activity feed for the users), and it has a cost:
+
+- one lock and two statements per database transaction that writes chained entries (three on SQLite), whatever the
+  number of entries: about 0.5 to 0.8 ms per transaction on a database server, 0.05 to 0.1 ms on SQLite;
+- 10 to 50 µs per entry (the hash and two more columns);
+- the transactions that write to the same chained table write their entries one after the other, between the lock of
+  its head and the commit.
+
+The providers document their measurements (Doctrine: *Performance*, Eloquent: *Integrity*, *Cost*). Enable it entity
+by entity (`#[Auditable(integrity: true)]`) rather than for everything.
+
+Integrity needs MySQL, MariaDB, PostgreSQL or SQLite, the `READ COMMITTED` isolation level on PostgreSQL and on
+MariaDB 11.6 and later, and `ext-sodium` for the checkpoints.
+
+### Integrity and a dedicated storage
+
+The providers can store the audit tables in another database than the audited data (a storage mapper). That
+answers other needs: separating who can read or write the audit from who administers the application database,
+moving the audit writes off the main database, giving the audit its own backups and retention. The CNIL logging
+recommendation asks for it, for instance.
+
+A chained audit table cannot be stored elsewhere: its chain is written in the transaction of the change, with the
+lock of its head, and a second database would commit the data and the chain separately. The providers refuse it.
+When you need both on the same entity:
+
+- keep its audit table in the application database, and give it its own permissions (a schema or a database user
+  for the audit; the application role needs `INSERT` and `SELECT` on the audit tables, `DELETE` only for the
+  retention, no `UPDATE`, which only the heads of the chains need);
+- send the checkpoints outside the database (`CheckpointCreatedEvent`, below): the evidence then no longer depends on
+  the database alone, which is what a separate storage was for.
+
+The entities that are not chained can still be stored in a dedicated database.
+
 ## 🔗 How it works
 
 ```text
@@ -70,6 +120,11 @@ The command prints a new Ed25519 key pair, base64 encoded, and stores nothing:
 
 Signing and verifying need `ext-sodium`, bundled with PHP but not always enabled. The chain itself needs no key and no
 extension.
+
+Ed25519, like every signature based on elliptic curves or RSA, would be broken by a large quantum computer (Shor's
+algorithm): its owner could forge checkpoints, old ones included. None exists today. SHA-256, which builds the chain,
+is not threatened in practice. Copies of the checkpoints kept outside the database (a write-once storage, a
+timestamping authority) keep their value: forging a checkpoint would also mean rewriting them.
 
 ## ✂️ Retention and erasure
 

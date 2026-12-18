@@ -43,7 +43,7 @@ rows, which retention and erasure can delete or rewrite: the chain holds hashes 
 | Paragraph | Status | With auditor |
 |---|---|---|
 | §6 Content of a record | Built in | Author, date, action, object, IP |
-| §7 Separate storage | Opt-in | Audit tables in another database (`storage_mapper` and storage services) |
+| §7 Separate storage | Opt-in | Audit tables in another database (`storage_mapper` and storage services). Not for a chained table: see [Integrity and a dedicated storage](concepts/integrity.md#integrity-and-a-dedicated-storage) |
 | §8 Retention (6 months to 1 year for most cases) | Opt-in | Retention policies and scheduled pruning |
 | §11 Access to the logs | Opt-in | View roles, `read_scope`, the access log of the viewer (`viewer.access_log`) |
 | §12 "Timestamp and sign the logs as soon as they are created" | Partial | Integrity hashes each entry when it is written, checkpoints are signed with Ed25519. Dates come from the server clock: no qualified timestamp yet |
@@ -65,7 +65,7 @@ rows, which retention and erasure can delete or rewrite: the chain holds hashes 
 |---|---|---|
 | AU-3 Content of audit records | Built in | Type of change, date, object, author, IP, diff |
 | AU-9 Protection of audit information | Opt-in | Integrity detects modification and deletion; the view roles restrict reading |
-| AU-9(3) Cryptographic protection | Opt-in | SHA-256 chain, Ed25519 checkpoints |
+| AU-9(3) Cryptographic protection | Opt-in | SHA-256 chain, Ed25519 checkpoints (not post-quantum: see [Keys](concepts/integrity.md#-keys)) |
 | AU-10 Non-repudiation | Not covered | The author is the one the application authenticated; entries are not signed by the user |
 | AU-11 Audit record retention | Opt-in | Retention policies |
 
@@ -91,7 +91,7 @@ rows, which retention and erasure can delete or rewrite: the chain holds hashes 
 1. Audit the entities that hold personal or financial data, and nothing else.
 2. Mask what must not be copied (`#[Mask]`), anonymize IP addresses if you can.
 3. Set a retention period per entity and schedule the pruning.
-4. Enable [integrity](concepts/integrity.md) on the entities whose history is evidence, schedule the checkpoints and
+4. Enable [integrity](concepts/integrity.md#-when-to-use-it) on the entities whose history is evidence, schedule the checkpoints and
    `audit:verify`, and alert on failure.
 5. Keep the signing key out of the database, and publish the checkpoints outside it if your threat model includes
    the application servers.
