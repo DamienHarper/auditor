@@ -394,6 +394,21 @@ final class ChainVerifierTest extends TestCase
             $this->assertSame([ViolationKind::UnverifiedCheckpoints, ViolationKind::UnverifiedTimestamps], self::noticeKinds($report));
         }
 
+        // the date of the latest token, whatever the order of the checkpoints; the timestamps of another table are not
+        // checked
+        $earlier = $second->withTimestamp(new Timestamp(Timestamp::RFC3161, 'tsa', base64_encode(TestTsa::token($second->hash()))));
+        usleep(5_000);
+        $unstamped = self::checkpoint(CheckpointKind::Seal, 1, $entries[0]['hash'], null)->withId(1);
+        $later = $unstamped->withTimestamp(new Timestamp(Timestamp::RFC3161, 'tsa', base64_encode(TestTsa::token($unstamped->hash()))));
+        $ofAnotherTable = new Checkpoint('comment_audit', CheckpointKind::Seal, 1, EntryHasher::GENESIS, null, new \DateTimeImmutable(), id: 9)->withTimestamp($first->timestamps[0]);
+        $report = new ChainVerifier(timestampVerifier: new TimestampVerifier([TestTsa::DIRECTORY.'/root.crt']))->verify(self::TABLE, $entries, [$later, $earlier, $ofAnotherTable]);
+        // copied from another table, and not linked to the checkpoint before it
+        $this->assertSame([ViolationKind::BrokenCheckpointChain, ViolationKind::BrokenCheckpointChain], array_map(static fn (Violation $violation): ViolationKind => $violation->kind, $report->getViolations()));
+        $this->assertSame(2, $report->timestampedCheckpoints);
+        $latest = TimestampVerifier::read($later->timestamps[0])?->genTime->format('Y-m-d H:i:s.u');
+        $this->assertNotSame(TimestampVerifier::read($earlier->timestamps[0])?->genTime->format('Y-m-d H:i:s.u'), $latest);
+        $this->assertSame($latest, $report->lastTimestamp?->format('Y-m-d H:i:s.u'));
+
         // another kind of proof: a notice
         $other = $second->withTimestamp(new Timestamp('opentimestamps', 'calendar', 'AAAA'));
         $report = new ChainVerifier(timestampVerifier: new TimestampVerifier([TestTsa::DIRECTORY.'/root.crt']))->verify(self::TABLE, $entries, [$first, $other]);
@@ -428,9 +443,15 @@ final class ChainVerifierTest extends TestCase
         $rewritten = new Checkpoint(self::TABLE, CheckpointKind::Seal, 2, $entries[1]['hash'], $first->hash(), new \DateTimeImmutable('2026-12-17 21:00:00'), ['rewritten' => true], id: 2);
         $this->assertFindings([[ViolationKind::AnchorMismatch, null]], new ChainVerifier()->verify(self::TABLE, $entries, [$first, $rewritten], anchored: [$first, $second]));
 
-        // the signature differs
-        $resigned = $second->withSignature('abcdef0123456789', 'c2lnbmF0dXJl');
-        $this->assertFindings([[ViolationKind::AnchorMismatch, null]], new ChainVerifier()->verify(self::TABLE, $entries, [$first, $second], anchored: [$first, $resigned->withSignature('abcdef0123456789', 'b3RoZXI=')]));
+        // the signature differs, with the same key
+        $signed = $second->withSignature('abcdef0123456789', 'c2lnbmF0dXJl');
+        $this->assertFindings([[ViolationKind::AnchorMismatch, null]], new ChainVerifier()->verify(self::TABLE, $entries, [$first, $signed], anchored: [$first, $signed->withSignature('abcdef0123456789', 'b3RoZXI=')]));
+
+        // a checkpoint of another table among those of the table is reported once, not as unanchored
+        $report = new ChainVerifier()->verify(self::TABLE, $entries, [$first, $second, $third, $ofAnotherTable], anchored: [$first, $second, $third]);
+        // copied from another table, and not linked to the checkpoint before it
+        $this->assertSame([ViolationKind::BrokenCheckpointChain, ViolationKind::BrokenCheckpointChain], array_map(static fn (Violation $violation): ViolationKind => $violation->kind, $report->getViolations()));
+        $this->assertSame([ViolationKind::UnverifiedCheckpoints], self::noticeKinds($report));
 
         // an empty copy: every checkpoint is unanchored
         $report = new ChainVerifier()->verify(self::TABLE, $entries, [$first], anchored: []);

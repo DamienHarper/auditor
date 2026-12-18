@@ -49,6 +49,34 @@ final class TimestampTokenTest extends TestCase
         TimestampToken::fromDer(Der::sequence(Der::oid('1.2.840.113549.1.7.1'), Der::element(Der::context(0), Der::octetString('data'))));
     }
 
+    public function testTheTypesOfTheContentAreChecked(): void
+    {
+        $tstInfo = self::tstInfo(TimestampToken::OID_SHA256, (string) hex2bin(hash('sha256', 'checkpoint')));
+        $this->assertTrue(TimestampToken::fromDer(self::signedData($tstInfo))->covers(hash('sha256', 'checkpoint')));
+
+        foreach ([
+            'another content than SignedData' => self::signedData($tstInfo, contentType: '1.2.840.113549.1.7.1'),
+            'SignedData of another content than TSTInfo' => self::signedData($tstInfo, eContentType: '1.2.840.113549.1.7.1'),
+            'a TSTInfo without message imprint' => self::signedData(Der::sequence(Der::integer("\1"), Der::oid('1.2.3.4.1'), Der::sequence(Der::sequence(Der::oid(TimestampToken::OID_SHA256), Der::null())), Der::integer("\x2A"), Der::element(Der::GENERALIZED_TIME, '20261218120000Z'))),
+        ] as $case => $der) {
+            try {
+                TimestampToken::fromDer($der);
+                $this->fail($case.' is read as a token.');
+            } catch (InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    public function testAnImprintOfAnotherAlgorithmCoversNothing(): void
+    {
+        // the bytes of the SHA-256 of the checkpoint, given as a SHA-512 (2.16.840.1.101.3.4.2.3)
+        $hash = hash('sha256', 'checkpoint');
+        $token = TimestampToken::fromDer(self::signedData(self::tstInfo('2.16.840.1.101.3.4.2.3', (string) hex2bin($hash))));
+
+        $this->assertFalse($token->covers($hash));
+    }
+
     public function testATruncatedTokenIsRefused(): void
     {
         $token = TestTsa::token(hash('sha256', 'checkpoint'));
@@ -56,5 +84,29 @@ final class TimestampTokenTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
 
         TimestampToken::fromDer(mb_substr($token, 0, -10, '8bit'));
+    }
+
+    /**
+     * A TSTInfo of $imprint (DER), without nonce.
+     */
+    private static function tstInfo(string $algorithm, string $imprint): string
+    {
+        return Der::sequence(
+            Der::integer("\1"),
+            Der::oid('1.2.3.4.1'),
+            Der::sequence(Der::sequence(Der::oid($algorithm), Der::null()), Der::octetString($imprint)),
+            Der::integer("\x2A"),
+            Der::element(Der::GENERALIZED_TIME, '20261218120000Z'),
+        );
+    }
+
+    /**
+     * A ContentInfo of a SignedData holding $tstInfo, without signer (reading a token checks no signature).
+     */
+    private static function signedData(string $tstInfo, string $contentType = '1.2.840.113549.1.7.2', string $eContentType = '1.2.840.113549.1.9.16.1.4'): string
+    {
+        $encapsulated = Der::sequence(Der::oid($eContentType), Der::element(Der::context(0), Der::octetString($tstInfo)));
+
+        return Der::sequence(Der::oid($contentType), Der::element(Der::context(0), Der::sequence(Der::integer("\3"), Der::element(Der::SET, ''), $encapsulated)));
     }
 }

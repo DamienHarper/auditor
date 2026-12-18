@@ -4,10 +4,14 @@ declare(strict_types=1);
 
 namespace DH\Auditor\Tests\Fixtures\Integrity;
 
+use DH\Auditor\Integrity\Timestamp\TimestampToken;
+
 /**
  * A time-stamping authority for the tests, run with the openssl command line tool (`openssl ts -reply`) on the
- * certificates of the Tsa/ directory: a root (root.crt) and the time-stamping certificate it issued (tsa.crt,
- * tsa.key). other-root.crt is a root that issued nothing. The keys are test keys, published on purpose.
+ * certificates of the Tsa/ directory (Tsa/generate.sh writes them again): a root (root.crt), the time-stamping
+ * certificate it issued (tsa.crt, tsa.key), a certificate it issued that is not a time-stamping one (plain.crt,
+ * plain.key), and a time-stamping certificate issued through an intermediate one (chained-tsa.crt, chained-tsa.key,
+ * intermediate.crt). other-root.crt is a root that issued nothing. The keys are test keys, published on purpose.
  */
 final class TestTsa
 {
@@ -42,18 +46,33 @@ final class TestTsa
     }
 
     /**
-     * A time-stamp token (DER) of $hash, a hexadecimal SHA-256.
+     * A time-stamp token (DER) of $hash, a hexadecimal SHA-256, signed with the certificate $signer of the Tsa/
+     * directory ("tsa" or "chained-tsa").
      */
-    public static function token(string $hash): string
+    public static function token(string $hash, string $signer = 'tsa'): string
     {
-        $directory = self::workDirectory();
+        $directory = self::workDirectory($signer);
         self::run(['ts', '-query', '-digest', $hash, '-sha256', '-cert', '-out', $directory.'/request.tsq']);
         self::run(['ts', '-reply', '-config', $directory.'/tsa.cnf', '-queryfile', $directory.'/request.tsq', '-token_out', '-out', $directory.'/token.der']);
 
         return (string) file_get_contents($directory.'/token.der');
     }
 
-    private static function workDirectory(): string
+    /**
+     * A token (DER) of $hash with a valid CMS signature by a certificate that is not a time-stamping one (plain.crt):
+     * the TSTInfo of a genuine token, signed again with `openssl cms` (`openssl ts` refuses such a certificate).
+     */
+    public static function tokenSignedByAnotherCertificate(string $hash): string
+    {
+        $directory = self::workDirectory();
+        file_put_contents($directory.'/tst-info.der', TimestampToken::fromDer(self::token($hash))->tstInfo);
+        $fixtures = self::DIRECTORY;
+        self::run(['cms', '-sign', '-binary', '-nodetach', '-nosmimecap', '-md', 'sha256', '-econtent_type', '1.2.840.113549.1.9.16.1.4', '-signer', $fixtures.'/plain.crt', '-inkey', $fixtures.'/plain.key', '-in', $directory.'/tst-info.der', '-outform', 'DER', '-out', $directory.'/token.der']);
+
+        return (string) file_get_contents($directory.'/token.der');
+    }
+
+    private static function workDirectory(string $signer = 'tsa'): string
     {
         $directory = sys_get_temp_dir().'/dh_auditor_tsa_'.getmypid();
         if (!is_dir($directory)) {
@@ -71,13 +90,14 @@ final class TestTsa
             [ tsa_config ]
             serial = {$directory}/serial
             crypto_device = builtin
-            signer_cert = {$fixtures}/tsa.crt
-            signer_key = {$fixtures}/tsa.key
+            signer_cert = {$fixtures}/{$signer}.crt
+            signer_key = {$fixtures}/{$signer}.key
             signer_digest = sha256
             default_policy = 1.2.3.4.1
             other_policies = 1.2.3.4.5
             digests = sha256
             accuracy = secs:1
+            clock_precision_digits = 3
             ordering = yes
             tsa_name = yes
             ess_cert_id_chain = no

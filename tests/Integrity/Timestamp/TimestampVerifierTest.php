@@ -83,10 +83,24 @@ final class TimestampVerifierTest extends TestCase
 
     public function testIntermediateCertificatesCanBeGiven(): void
     {
-        // the time-stamping certificate given as an untrusted one changes nothing: the chain still needs the root
-        $verifier = new TimestampVerifier([TestTsa::DIRECTORY.'/other-root.crt'], [TestTsa::DIRECTORY.'/tsa.crt']);
+        // the token holds the time-stamping certificate, not the intermediate one that issued it
+        $timestamp = new Timestamp(Timestamp::RFC3161, 'test', base64_encode(TestTsa::token($this->hash, 'chained-tsa')));
+        $root = [TestTsa::DIRECTORY.'/root.crt'];
+        $intermediate = [TestTsa::DIRECTORY.'/intermediate.crt'];
 
-        $this->assertSame(TimestampStatus::Untrusted, $verifier->verify($this->timestamp, $this->hash));
-        $this->assertSame(TimestampStatus::Valid, new TimestampVerifier([TestTsa::DIRECTORY.'/root.crt'], [TestTsa::DIRECTORY.'/tsa.crt'])->verify($this->timestamp, $this->hash));
+        $this->assertSame(TimestampStatus::Untrusted, new TimestampVerifier($root)->verify($timestamp, $this->hash));
+        $this->assertSame(TimestampStatus::Valid, new TimestampVerifier($root, $intermediate)->verify($timestamp, $this->hash));
+        // an untrusted certificate is not a root: the chain still needs a trusted one
+        $this->assertSame(TimestampStatus::Untrusted, new TimestampVerifier([TestTsa::DIRECTORY.'/other-root.crt'], $intermediate)->verify($timestamp, $this->hash));
+    }
+
+    public function testATokenSignedByACertificateThatIsNotATimeStampingOneIsUntrusted(): void
+    {
+        // a valid CMS signature, by a certificate of the trusted root, that has no time-stamping usage
+        $timestamp = new Timestamp(Timestamp::RFC3161, 'test', base64_encode(TestTsa::tokenSignedByAnotherCertificate($this->hash)));
+        $verifier = new TimestampVerifier([TestTsa::DIRECTORY.'/root.crt']);
+
+        $this->assertSame(TimestampStatus::Untrusted, $verifier->verify($timestamp, $this->hash));
+        $this->assertSame(TimestampStatus::Unverified, new TimestampVerifier()->verify($timestamp, $this->hash), 'The signature itself is valid.');
     }
 }

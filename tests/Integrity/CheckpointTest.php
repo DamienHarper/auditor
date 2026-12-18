@@ -9,6 +9,7 @@ use DH\Auditor\Integrity\Checkpoint;
 use DH\Auditor\Integrity\CheckpointKind;
 use DH\Auditor\Integrity\EntryHasher;
 use DH\Auditor\Integrity\Timestamp\Timestamp;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Small;
 use PHPUnit\Framework\TestCase;
 
@@ -79,22 +80,34 @@ final class CheckpointTest extends TestCase
         $this->assertSame($timestamped->timestampsColumn(), Checkpoint::fromRow(['timestamps' => [['type' => 'rfc3161', 'authority' => 'https://tsa.example', 'token' => 'dG9rZW4=']]] + $timestamped->toRow())->timestampsColumn());
     }
 
-    public function testUnreadableTimestampsAreRefused(): void
+    #[DataProvider('provideUnreadableTimestampsAreRefusedCases')]
+    public function testUnreadableTimestampsAreRefused(string $column): void
     {
         $row = new Checkpoint('post_audit', CheckpointKind::Seal, 1, EntryHasher::GENESIS, null, new \DateTimeImmutable())->toRow();
 
         $this->expectException(InvalidArgumentException::class);
 
-        Checkpoint::fromRow(['timestamps' => '[{"type":"rfc3161"}]'] + $row);
+        Checkpoint::fromRow(['timestamps' => $column] + $row);
     }
 
-    public function testTimestampsThatAreNotAListAreRefused(): void
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function provideUnreadableTimestampsAreRefusedCases(): iterable
     {
-        $row = new Checkpoint('post_audit', CheckpointKind::Seal, 1, EntryHasher::GENESIS, null, new \DateTimeImmutable())->toRow();
+        yield 'no type' => ['[{"authority":"https://tsa.example","token":"dG9rZW4="}]'];
 
-        $this->expectException(InvalidArgumentException::class);
+        yield 'no authority' => ['[{"type":"rfc3161","token":"dG9rZW4="}]'];
 
-        Checkpoint::fromRow(['timestamps' => '{"type":"rfc3161"}'] + $row);
+        yield 'no token' => ['[{"type":"rfc3161","authority":"https://tsa.example"}]'];
+
+        yield 'not an object' => ['["rfc3161"]'];
+
+        yield 'not a list' => ['{"tsa":{"type":"rfc3161","authority":"https://tsa.example","token":"dG9rZW4="}}'];
+
+        yield 'not an array' => ['"rfc3161"'];
+
+        yield 'not JSON' => ['[{'];
     }
 
     public function testANullEntryAndAFirstCheckpointAreRead(): void

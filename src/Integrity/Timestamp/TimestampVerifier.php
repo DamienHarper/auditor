@@ -64,7 +64,9 @@ final readonly class TimestampVerifier
         try {
             file_put_contents($input, $token->der);
 
-            // the signature only: the purpose of a time-stamping certificate is not one CMS checks
+            // the signature only: the purpose of a time-stamping certificate is not one CMS checks. The content it
+            // covers must be the TSTInfo read above, so that a difference between the two parsers cannot make a token
+            // cover a hash it did not sign (a defence: no token known to the tests reaches it)
             if (!openssl_cms_verify($input, OPENSSL_CMS_NOVERIFY | OPENSSL_CMS_BINARY, $signer, [], null, $content, null, null, OPENSSL_ENCODING_DER)
                 || file_get_contents($content) !== $token->tstInfo) {
                 return TimestampStatus::Invalid;

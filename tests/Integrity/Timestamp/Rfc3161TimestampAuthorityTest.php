@@ -136,6 +136,19 @@ final class Rfc3161TimestampAuthorityTest extends TestCase
         $this->authority(static fn (): ResponseInterface => new Response(200, [], $replayed))->timestamp($hash);
     }
 
+    public function testATokenOfAnotherHashWithTheNonceOfTheRequestFails(): void
+    {
+        // the nonce of the request, the hash of another checkpoint
+        $hash = hash('sha256', 'checkpoint');
+        $other = hash('sha256', 'another checkpoint');
+        $handler = static fn (RequestInterface $request): ResponseInterface => new Response(200, [], TestTsa::respond(str_replace((string) hex2bin($hash), (string) hex2bin($other), (string) $request->getBody())));
+
+        $this->expectException(TimestampException::class);
+        $this->expectExceptionMessage('token for another request');
+
+        $this->authority($handler)->timestamp($hash);
+    }
+
     public function testOnlyAHashCanBeTimestamped(): void
     {
         $this->expectException(TimestampException::class);
