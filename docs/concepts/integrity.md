@@ -21,7 +21,9 @@ Each layer is optional and can be added later, without changing what was written
 | [Scheduled verification](#-scheduled-verification) | A change nobody looks for | A schedule, an alert |
 
 Integrity is off by default, entity by entity. It is provided by the Doctrine and Eloquent providers, configured
-through auditor-bundle and auditor-laravel; this page describes what is common to all of them.
+through auditor-bundle and auditor-laravel; this page describes what is common to all of them. To roll it out, follow
+[Integrity in production](../guides/integrity-in-production.md); short answers are in the
+[Integrity FAQ](../guides/integrity-faq.md).
 
 The chain is kept per audit table: entities that share one (single table inheritance, two classes of the same table)
 must have the same setting, and the providers refuse a configuration where they differ. Keep a chained table chained:
@@ -143,7 +145,7 @@ The algorithm is stored with each checkpoint and covered by its signature, so th
 signed with an algorithm the installed version does not know is reported as `unsupported_algorithm`: it was written by
 a newer version, or tampered with, and the verification fails until a version that knows it reads it.
 
-## ✂️ Retention and erasure
+## 🧹 Retention and erasure
 
 - **Retention**: on a chained table, the pruning removes only the **start** of the chain (the entries before the
   oldest entry the policy keeps), then writes a signed `prune` checkpoint that becomes the new start. It may keep a few

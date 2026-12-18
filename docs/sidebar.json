@@ -81,6 +81,16 @@
       },
       {
         "type": "doc",
+        "id": "guides/integrity-in-production",
+        "label": "Integrity in production"
+      },
+      {
+        "type": "doc",
+        "id": "guides/integrity-faq",
+        "label": "Integrity FAQ"
+      },
+      {
+        "type": "doc",
         "id": "compliance",
         "label": "Compliance"
       },
