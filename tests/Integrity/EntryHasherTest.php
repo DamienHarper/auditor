@@ -158,6 +158,24 @@ final class EntryHasherTest extends TestCase
         $this->assertSame(EntryHasher::hash(self::row(), EntryHasher::GENESIS), EntryHasher::hash($row, EntryHasher::GENESIS));
     }
 
+    public function testALegacyColumnIsCoveredOnceItHoldsAValue(): void
+    {
+        $row = self::row();
+        foreach (EntryHasher::LEGACY_COLUMNS as $column) {
+            $row[$column] = null;
+        }
+
+        $this->assertSame(EntryHasher::hash(self::row(), EntryHasher::GENESIS), EntryHasher::hash($row, EntryHasher::GENESIS), 'Empty legacy columns leave the hash as it is.');
+
+        foreach (EntryHasher::LEGACY_COLUMNS as $column) {
+            $filled = $row;
+            $filled[$column] = 'forged';
+            $this->assertNotSame(EntryHasher::hash($row, EntryHasher::GENESIS), EntryHasher::hash($filled, EntryHasher::GENESIS), $column);
+        }
+
+        $this->assertStringContainsString('"blame_user":"dana"', EntryHasher::canonicalize([...$row, 'blame_user' => 'dana']));
+    }
+
     public function testAMissingColumnIsNull(): void
     {
         $row = self::row();

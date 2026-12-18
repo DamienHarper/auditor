@@ -1,5 +1,5 @@
 ---
-description: "Tamper-evident audit tables: each entry carries the hash of its content and of the entry before it, signed Ed25519 checkpoints, audit:verify, what is and is not detected, and the canonical form for third-party verification."
+description: "Tamper-evident audit tables: each entry carries the hash of its content and of the entry before it, signed Ed25519 checkpoints, RFC 3161 timestamps, an anchored copy, audit:verify, what is and is not detected, and the canonical form for third-party verification."
 ---
 
 # Integrity
@@ -7,7 +7,18 @@ description: "Tamper-evident audit tables: each entry carries the hash of its co
 An audit table is only evidence if nobody can quietly change it. With integrity enabled on an entity, every audit
 entry carries the hash of its content **and** of the entry written before it in the same table: modifying, deleting,
 inserting or reordering an entry breaks the chain, and `audit:verify` reports it. Signed checkpoints anchor the chain,
-so that rewriting it entirely is detected too.
+so that rewriting it entirely is detected too; timestamps of an outside authority and a copy of the checkpoints kept
+outside the database protect the checkpoints themselves.
+
+Each layer is optional and can be added later, without changing what was written before:
+
+| Layer | Protects against | Needs |
+|---|---|---|
+| Hash chain | A change made by hand, without recomputing the hashes | Nothing (on by entity) |
+| Signed checkpoints | A chain rewritten with its hashes, before the last seal | A signing key, a schedule |
+| [Timestamps](#-timestamps) | A checkpoint forged with the signing key, or dated falsely | A timestamp authority (RFC 3161) |
+| [Anchored copy](#-anchored-copy) | The last checkpoints deleted, and the entries after them rewritten | A storage outside the database |
+| [Scheduled verification](#-scheduled-verification) | A change nobody looks for | A schedule, an alert |
 
 Integrity is off by default, entity by entity. It is provided by the Doctrine and Eloquent providers, configured
 through auditor-bundle and auditor-laravel; this page describes what is common to all of them.
@@ -93,14 +104,15 @@ The entities that are not chained can still be stored in a dedicated database.
 | An entry modified, deleted or inserted by hand, without recomputing the hashes | Yes, from the moment it is written |
 | The same, with the hashes recomputed, before the last signed checkpoint | Yes, as long as the signing key is not on the compromised machine |
 | The same, after the last signed checkpoint | No: the exposure window is the checkpoint frequency |
-| Compromise of the machine that holds the signing key | No, unless the checkpoints are also published outside the database |
+| The last checkpoints deleted, then the entries after the last one left rewritten | Only with an [anchored copy](#-anchored-copy) |
+| Compromise of the machine that holds the signing key | Only for what was [timestamped](#-timestamps) or [anchored](#-anchored-copy) before |
 | A change that was never audited (raw SQL, auditing disabled) | No: integrity does not prove completeness |
 
 A hash chain without a secret only protects what a signed checkpoint, or a copy kept elsewhere, anchors. Schedule the
 checkpoints often (every 5 minutes is a good default), keep the signing key out of the database, and publish the
 checkpoints outside it if the threat includes the application servers: providers dispatch a
-`DH\Auditor\Event\CheckpointCreatedEvent` after storing each checkpoint, which a listener can send to an object
-storage with a retention lock or to a timestamping authority. The event is dispatched once the checkpoint is
+`DH\Auditor\Event\CheckpointCreatedEvent` after storing each checkpoint, which the [anchored copy](#-anchored-copy)
+uses, as can any listener. The event is dispatched once the checkpoint is
 committed: when a listener fails, the provider throws a `DH\Auditor\Exception\CheckpointDispatchException`, which holds
 the stored checkpoint (`$checkpoint`) and the listener's exception (`getPrevious()`), so that the checkpoint can be
 published again.
@@ -141,7 +153,77 @@ a newer version, or tampered with, and the verification fails until a version th
   states the hash of its new content, and `audit:verify` accepts it; the chain is not recomputed. See
   [Compliance](../compliance.md) for the GDPR side.
 - **Entries written before integrity was enabled** are not part of the chain. `audit:verify` counts them as a notice,
-  unless a checkpoint names an entry at or before them: their hashes were then removed, and each is reported.
+  unless a checkpoint names an entry at or before them: their hashes were then removed, and each is reported. They can
+  be [adopted](#-adopting-existing-entries).
+
+## ⏰ Timestamps
+
+A signed checkpoint proves what the holder of the signing key stated, at the date of the application clock. A
+timestamp authority (TSA) outside the application can prove that the checkpoint existed at a date: after that, neither
+a stolen key nor a wrong clock can forge or backdate it. The providers ask each configured authority for an RFC 3161
+timestamp token of each checkpoint, right after sealing (`audit:checkpoint`):
+
+- the token covers the SHA-256 of the signed payload of the checkpoint (`Checkpoint::hash()`), with a nonce;
+- it is stored in the `timestamps` column of the checkpoint, a JSON list of `{type, authority, token}`, **outside**
+  the signed payload: a checkpoint can be timestamped later, by several authorities, without being signed again;
+- the authorities are called outside any database transaction; one that fails is reported and called again by the
+  next run, for every checkpoint it has not timestamped yet (the `prune` checkpoints of the retention included);
+- `audit:verify` checks each token: its CMS signature, the certificate chain up to the trusted root certificates, the
+  time-stamping usage of the certificate and the message imprint. It counts the timestamped checkpoints and gives the
+  date of the latest. A token that does not match is `invalid_timestamp`; one whose chain cannot be verified is
+  `untrusted_timestamp`; without trusted certificates (or `ext-openssl`), the tokens are reported as
+  `unverified_timestamps`, a notice.
+
+Any RFC 3161 authority works: a free one (FreeTSA, the authorities of some certificate vendors) for a proof against
+the application itself, a **qualified** one (eIDAS, listed on the EU Trust List) when the date must have a legal
+presumption of accuracy. The certificate chain is checked at the date of the verification: once the certificate of an
+authority has expired, its old tokens are reported as `untrusted_timestamp`. Timestamping with a second authority,
+whose certificate expires later, keeps the checkpoints provable. Another kind of proof (a blockchain anchor, an
+OpenTimestamps proof) is a `TimestampAuthorityInterface` with another `type`: verification reports it as unverified
+until a version knows how to check it.
+
+```php
+use DH\Auditor\Integrity\Timestamp\Rfc3161TimestampAuthority;
+
+// any PSR-18 client and PSR-17 factories (Symfony HttpClient, Guzzle, Nyholm)
+$authority = new Rfc3161TimestampAuthority('https://freetsa.org/tsr', $client, $requestFactory, $streamFactory);
+```
+
+## 📌 Anchored copy
+
+Everything else lives in the database: someone who can write to it can delete the last checkpoints, then rewrite the
+entries they sealed (with the signing key, rewrite everything). A copy of the checkpoints kept outside the database,
+where that person cannot write, finds it. `DH\Auditor\Integrity\Anchor\NdjsonCheckpointLog` appends each checkpoint,
+once committed, to a file (one JSON object per line, under an exclusive lock, never rewritten): put it on a write-once
+storage (a WORM volume, an S3 bucket with Object Lock), or commit it to a Git repository. Any other store implements
+`CheckpointPublisherInterface`.
+
+`audit:verify --anchor=<file>` compares the checkpoints of the database with the copy: each checkpoint of the copy
+must be in the database, unchanged (`anchor_mismatch` otherwise); the checkpoints written after the last one of the
+copy are reported as `unanchored_checkpoints`, a notice (not published yet, or the publisher failed).
+
+## 📥 Adopting existing entries
+
+An application that turns integrity on keeps the entries it wrote before, out of the chain. `audit:integrity:adopt`
+chains them, in id order, then links the entries chained since the activation after them, so that the table is one
+chain from its first entry:
+
+- it **freezes** those entries as they are when it runs: it proves that they did not change afterwards, not that they
+  were not changed before;
+- it is refused once the table has a checkpoint: the hashes it changes would no longer match;
+- the old entries are chained by batches, one transaction each, while the application keeps writing; an interrupted
+  run goes on where it stopped. The entries chained since the activation are then checked and linked again with the
+  head of the table locked: a broken chain is refused, not laundered.
+
+Run it right after enabling integrity, then seal (`--seal`, or the next scheduled `audit:checkpoint`).
+
+## 🩺 Scheduled verification
+
+A chain nobody verifies proves nothing until someone looks. auditor-bundle (`integrity.verify.schedule`) and
+auditor-laravel (`integrity.verify.schedule`) run the verification on a schedule, against the anchored copy when there
+is one, and dispatch a `DH\Auditor\Event\ChainVerifiedEvent` with the report of each table: listen to it to alert (a
+message, a ticket, a page). A violation is never repaired automatically: see
+[What to do with a violation](../guides/integrity-faq.md#what-should-i-do-when-auditverify-reports-a-violation).
 
 ## 📐 Canonical form
 
@@ -151,7 +233,11 @@ the trailing zeros of the microseconds. The canonical form absorbs all of these,
 from a row, in any language. Version `1`:
 
 1. Take the columns `schema_version`, `type`, `object_id`, `discriminator`, `transaction_id`, `diffs`, `extra_data`,
-   `blame_id`, `blame`, `created_at` (a missing column is `null`), plus `"v": 1`.
+   `blame_id`, `blame`, `created_at` (a missing column is `null`), plus `"v": 1`. The columns of the schema v1
+   (`transaction_hash`, `blame_user`, `blame_user_fqdn`, `blame_user_firewall`, `ip`), which `Entry::fromArray()`
+   reads whenever a row has them, are added as strings when they hold a value, and left out otherwise: an entry of the
+   schema v2 leaves them out, and a column of them added to a table later cannot give an entry an author, an IP or a
+   transaction unnoticed.
 2. `schema_version` is an integer; `type`, `object_id`, `discriminator`, `transaction_id` and `blame_id` are strings.
 3. `diffs`, `extra_data` and `blame` are decoded from JSON; the keys of every object are sorted (byte order), at every
    level; lists keep their order. An object stays an object, even empty (`{}` is not `[]`) or with keys `"0"`, `"1"`…
@@ -171,7 +257,8 @@ from a row, in any language. Version `1`:
 A checkpoint is signed over the same kind of canonical JSON: `v`, `table`, `kind` (`seal`, `prune`, `redaction`),
 `entry_id`, `entry_hash`, `previous_hash` (the SHA-256 of the previous checkpoint payload of the table), `data`,
 `created_at` (`Y-m-d H:i:s`), `key_id` (the first 16 hexadecimal characters of the SHA-256 of the raw public key) and
-`algorithm` (`ed25519`). The signature is an Ed25519 detached signature of that payload, base64 encoded.
+`algorithm` (`ed25519`). The signature is an Ed25519 detached signature of that payload, base64 encoded. The
+timestamps are not part of the payload: an RFC 3161 token covers `sha256_hex(payload)`.
 
 ## 🧩 API
 
@@ -181,7 +268,11 @@ A checkpoint is signed over the same kind of canonical JSON: `v`, `table`, `kind
 | `DH\Auditor\Integrity\Checkpoint`, `CheckpointKind` | A checkpoint, its payload, its hash, its row |
 | `DH\Auditor\Integrity\KeyPair`, `CheckpointSigner`, `SignatureStatus` | Ed25519 keys, signing and verification |
 | `DH\Auditor\Integrity\ChainVerifier`, `IntegrityReport`, `Violation`, `ViolationKind` | Verification of a table, whatever the provider |
+| `DH\Auditor\Integrity\Timestamp\TimestampAuthorityInterface`, `Rfc3161TimestampAuthority`, `Timestamp`, `TimestampToken`, `TimestampVerifier`, `TimestampStatus` | Timestamps of the checkpoints |
+| `DH\Auditor\Integrity\Anchor\CheckpointPublisherInterface`, `NdjsonCheckpointLog` | A copy of the checkpoints outside the database |
 | `DH\Auditor\Event\CheckpointCreatedEvent` | Dispatched after a checkpoint is stored |
+| `DH\Auditor\Event\ChainVerifiedEvent` | Dispatched by the integrations after a scheduled verification |
+| `DH\Auditor\Exception\TimestampException` | An authority could not timestamp a checkpoint |
 | `DH\Auditor\Exception\CheckpointDispatchException` | A listener of `CheckpointCreatedEvent` failed; the checkpoint is stored |
 
 `#[Auditable(integrity: true)]` enables integrity on an entity; `null` (the default) leaves the choice to the

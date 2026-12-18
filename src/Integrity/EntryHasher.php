@@ -47,6 +47,14 @@ final class EntryHasher
     ];
 
     /**
+     * Columns of the schema v1, which Entry::fromArray() reads whenever a row has them (a table upgraded in place, or a
+     * column added afterwards): covered by the hash when they hold a value, so that giving an entry an author, an IP or
+     * a transaction through them is detected. An entry written in the schema v2 leaves them null: its canonical form
+     * does not change.
+     */
+    public const array LEGACY_COLUMNS = ['transaction_hash', 'blame_user', 'blame_user_fqdn', 'blame_user_firewall', 'ip'];
+
+    /**
      * Columns holding JSON: decoded, then encoded again with their objects sorted by key.
      */
     public const array JSON_COLUMNS = ['diffs', 'extra_data', 'blame'];
@@ -76,6 +84,7 @@ final class EntryHasher
      * Canonical form of an entry: a JSON object of the format version and the columns of self::COLUMNS, keys sorted.
      *
      * - a missing column is null
+     * - a column of self::LEGACY_COLUMNS is added, as a string, when it holds a value; left out otherwise
      * - schema_version is an integer, the other plain columns are strings (or null)
      * - the JSON columns are decoded then encoded again, objects (empty ones included) sorted by key at every level,
      *   lists kept in order (integers beyond 64 bits are floats, as JSON columns store them)
@@ -101,6 +110,13 @@ final class EntryHasher
                 \in_array($column, self::JSON_COLUMNS, true) => self::normalize(self::decode($column, $value)),
                 default => self::string($column, $value),
             };
+        }
+
+        foreach (self::LEGACY_COLUMNS as $column) {
+            $value = $row[$column] ?? null;
+            if (null !== $value) {
+                $canonical[$column] = self::string($column, $value);
+            }
         }
 
         ksort($canonical, SORT_STRING);
