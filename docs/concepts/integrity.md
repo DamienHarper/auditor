@@ -50,7 +50,10 @@ A hash chain without a secret only protects what a signed checkpoint, or a copy 
 checkpoints often (every 5 minutes is a good default), keep the signing key out of the database, and publish the
 checkpoints outside it if the threat includes the application servers: providers dispatch a
 `DH\Auditor\Event\CheckpointCreatedEvent` after storing each checkpoint, which a listener can send to an object
-storage with a retention lock or to a timestamping authority.
+storage with a retention lock or to a timestamping authority. The event is dispatched once the checkpoint is
+committed: when a listener fails, the provider throws a `DH\Auditor\Exception\CheckpointDispatchException`, which holds
+the stored checkpoint (`$checkpoint`) and the listener's exception (`getPrevious()`), so that the checkpoint can be
+published again.
 
 ## 🔑 Keys
 
@@ -119,6 +122,7 @@ The signature is an Ed25519 detached signature of that payload, base64 encoded.
 | `DH\Auditor\Integrity\KeyPair`, `CheckpointSigner`, `SignatureStatus` | Ed25519 keys, signing and verification |
 | `DH\Auditor\Integrity\ChainVerifier`, `IntegrityReport`, `Violation`, `ViolationKind` | Verification of a table, whatever the provider |
 | `DH\Auditor\Event\CheckpointCreatedEvent` | Dispatched after a checkpoint is stored |
+| `DH\Auditor\Exception\CheckpointDispatchException` | A listener of `CheckpointCreatedEvent` failed; the checkpoint is stored |
 
 `#[Auditable(integrity: true)]` enables integrity on an entity; `null` (the default) leaves the choice to the
 `integrity` option of the provider.
