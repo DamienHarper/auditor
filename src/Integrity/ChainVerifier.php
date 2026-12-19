@@ -33,6 +33,12 @@ final readonly class ChainVerifier
     public const int LATE_TIMESTAMP = 86_400;
 
     /**
+     * Seconds a date of a checkpoint may be ahead of its timestamp, or behind the checkpoint before it: the clocks of
+     * the hosts that write the checkpoints and of the authorities differ a little.
+     */
+    public const int CLOCK_SKEW = 300;
+
+    /**
      * @param null|CheckpointSigner  $signer            verifies the signatures of the checkpoints; null when no verify key is set
      * @param null|TimestampVerifier $timestampVerifier verifies the timestamps of the checkpoints; null not to check them
      */
@@ -290,10 +296,18 @@ final readonly class ChainVerifier
         // a timestamp proves its own date: one obtained long after its checkpoint proves nothing about the date of the
         // checkpoint (an authority that was down, or a checkpoint signed again and timestamped anew)
         $late = [];
-        foreach ($checkpoints as $checkpoint) {
-            if (mb_strtolower($checkpoint->auditTable) !== mb_strtolower($auditTable)) {
-                continue;
+        // a checkpoint signed again with another date (to escape the late timestamps): dated after its own timestamp,
+        // or before the checkpoint it follows
+        $misdated = [];
+        $previousDate = null;
+        $ordered = array_values(array_filter($checkpoints, static fn (Checkpoint $checkpoint): bool => mb_strtolower($checkpoint->auditTable) === mb_strtolower($auditTable)));
+        usort($ordered, static fn (Checkpoint $a, Checkpoint $b): int => ($a->id ?? PHP_INT_MAX) <=> ($b->id ?? PHP_INT_MAX));
+        foreach ($ordered as $checkpoint) {
+            if ($previousDate instanceof \DateTimeImmutable && $previousDate->getTimestamp() - $checkpoint->createdAt->getTimestamp() > self::CLOCK_SKEW) {
+                $misdated[] = $checkpoint;
             }
+
+            $previousDate = $checkpoint->createdAt;
 
             if ([] === $checkpoint->timestamps) {
                 if ($timestamping) {
@@ -354,6 +368,10 @@ final readonly class ChainVerifier
                     $late[] = $checkpoint;
                 }
 
+                if ($earliest instanceof \DateTimeImmutable && $checkpoint->createdAt->getTimestamp() - $earliest->getTimestamp() > self::CLOCK_SKEW && !\in_array($checkpoint, $misdated, true)) {
+                    $misdated[] = $checkpoint;
+                }
+
                 // proven by another timestamp: an authority whose certificate has expired since is no violation
                 ++$report->timestampedCheckpoints;
                 $superseded += \count($untrusted);
@@ -376,6 +394,10 @@ final readonly class ChainVerifier
 
         if ([] !== $late) {
             $report->add(new Violation(ViolationKind::LateTimestamps, \sprintf('%d checkpoints were timestamped more than a day after their date (the first, #%s, on %s UTC): they are proven at the date of their timestamp only. An authority that was down gives it; otherwise they were signed again (compare with the anchored copy).', \count($late), $late[0]->id ?? '?', $late[0]->createdAt->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s'))));
+        }
+
+        if ([] !== $misdated) {
+            $report->add(new Violation(ViolationKind::MisdatedCheckpoints, \sprintf('%d checkpoints are dated after their timestamp, or before the checkpoint they follow (the first, #%s, on %s UTC): a clock was wrong, or they were signed again with another date (compare with the anchored copy).', \count($misdated), $misdated[0]->id ?? '?', $misdated[0]->createdAt->format('Y-m-d H:i:s'))));
         }
 
         if ($unverified > 0) {

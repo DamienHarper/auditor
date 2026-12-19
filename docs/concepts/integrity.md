@@ -165,14 +165,17 @@ A signed checkpoint proves what the holder of the signing key stated, at the dat
 timestamp authority (TSA) outside the application can prove that the checkpoint existed at a date, the date of the
 timestamp: neither a stolen key nor a wrong clock can backdate a timestamp. A checkpoint signed again with a stolen key
 either loses its timestamps (`untimestamped_checkpoints`, once a later checkpoint is timestamped) or gets new ones,
-dated from the rewrite (`late_timestamps`: timestamped more than a day after its date). Both are notices, because an
-authority that was down gives them too until the next seal: alert on them, and compare with the
+dated from the rewrite: with its date kept, it is timestamped more than a day after it (`late_timestamps`); dated
+again, it is dated after its timestamp or before the checkpoint it follows (`misdated_checkpoints`, beyond five minutes
+of clock skew), unless every later checkpoint is dated again too. They are notices, because an authority that was
+down, or a wrong clock, gives them too: alert on them, and compare with the
 [anchored copy](#-anchored-copy), which is what proves a rewrite by someone holding the key and the database (removing
 every timestamp of a table leaves no trace in the table itself). The providers ask each configured authority for an RFC 3161 timestamp token of each checkpoint,
 right after sealing (`audit:checkpoint`):
 
 - the token covers the SHA-256 of the signed payload of the checkpoint (`Checkpoint::hash()`), with a nonce; an answer
-  for another request, or whose signature is broken, is refused (the next run asks again);
+  for another request, under another policy than the one asked for, or whose signature is broken, is refused (the next
+  run asks again);
 - it is stored in the `timestamps` column of the checkpoint, a JSON list of `{type, authority, token}`, **outside**
   the signed payload: a checkpoint can be timestamped later, by several authorities, without being signed again;
 - the authorities are called outside any database transaction; one that fails is reported and called again by the

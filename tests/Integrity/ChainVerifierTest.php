@@ -518,12 +518,48 @@ final class ChainVerifierTest extends TestCase
         $report = $verifier->verify(self::TABLE, $entries, [$first]);
         $this->assertNotContains(ViolationKind::LateTimestamps, self::noticeKinds($report));
 
-        // two days after (signed again, and timestamped anew): a notice, it may be an authority that was down
-        $second = $stamp(self::checkpoint(CheckpointKind::Seal, 2, $entries[1]['hash'], $first->hash(), createdAt: $now->sub(new \DateInterval('P2D')))->withId(2));
-        $report = $verifier->verify(self::TABLE, $entries, [$first, $second]);
+        // two days after (signed again with its date, and timestamped anew): a notice, it may be an authority that was down
+        $late = $stamp(self::checkpoint(CheckpointKind::Seal, 1, $entries[0]['hash'], null, createdAt: $now->sub(new \DateInterval('P2D')))->withId(1));
+        $report = $verifier->verify(self::TABLE, $entries, [$late]);
         $this->assertTrue($report->isValid());
         $this->assertSame([ViolationKind::UnverifiedCheckpoints, ViolationKind::LateTimestamps], self::noticeKinds($report));
-        $this->assertSame(\sprintf('1 checkpoints were timestamped more than a day after their date (the first, #2, on %s UTC): they are proven at the date of their timestamp only. An authority that was down gives it; otherwise they were signed again (compare with the anchored copy).', $second->createdAt->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s')), $report->getNotices()[1]->message);
+        $this->assertSame(\sprintf('1 checkpoints were timestamped more than a day after their date (the first, #1, on %s UTC): they are proven at the date of their timestamp only. An authority that was down gives it; otherwise they were signed again (compare with the anchored copy).', $late->createdAt->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s')), $report->getNotices()[1]->message);
+    }
+
+    public function testACheckpointDatedAfterItsTimestampOrBeforeTheCheckpointItFollowsIsReported(): void
+    {
+        if (!TestTsa::isAvailable()) {
+            $this->markTestSkipped('The openssl extension and command line tool are needed.');
+        }
+
+        $entries = self::chain(2);
+        $verifier = new ChainVerifier(timestampVerifier: new TimestampVerifier([TestTsa::DIRECTORY.'/root.crt']));
+        $now = new \DateTimeImmutable();
+        $stamp = static fn (Checkpoint $checkpoint): Checkpoint => $checkpoint->withTimestamp(new Timestamp(Timestamp::RFC3161, 'tsa', base64_encode(TestTsa::token($checkpoint->hash()))));
+        $kinds = static fn (array $checkpoints): array => self::noticeKinds($verifier->verify(self::TABLE, $entries, $checkpoints));
+
+        // within the skew of the clocks: dated a little after its timestamp, or a little before the one it follows
+        $first = $stamp(self::checkpoint(CheckpointKind::Seal, 1, $entries[0]['hash'], null, createdAt: $now->add(new \DateInterval('PT4M')))->withId(1));
+        $second = $stamp(self::checkpoint(CheckpointKind::Seal, 2, $entries[1]['hash'], $first->hash(), createdAt: $now->sub(new \DateInterval('PT1M')))->withId(2));
+        $this->assertSame([ViolationKind::UnverifiedCheckpoints], $kinds([$first, $second]));
+
+        // signed again with a later date (escaping the late timestamps), then timestamped anew
+        $redated = $stamp(self::checkpoint(CheckpointKind::Seal, 1, $entries[0]['hash'], null, createdAt: $now->add(new \DateInterval('PT1H')))->withId(1));
+        $report = $verifier->verify(self::TABLE, $entries, [$redated]);
+        $this->assertTrue($report->isValid());
+        $this->assertSame([ViolationKind::UnverifiedCheckpoints, ViolationKind::MisdatedCheckpoints], self::noticeKinds($report));
+        $this->assertSame(\sprintf('1 checkpoints are dated after their timestamp, or before the checkpoint they follow (the first, #1, on %s UTC): a clock was wrong, or they were signed again with another date (compare with the anchored copy).', $redated->createdAt->format('Y-m-d H:i:s')), $report->getNotices()[1]->message);
+
+        // dated before the checkpoint it follows, whatever the order in which they are given; untimestamped too
+        $earlier = self::checkpoint(CheckpointKind::Seal, 2, $entries[1]['hash'], $first->hash(), createdAt: $now->sub(new \DateInterval('PT10M')))->withId(2);
+        $report = $verifier->verify(self::TABLE, $entries, [$earlier, $first]);
+        $this->assertContains(ViolationKind::MisdatedCheckpoints, self::noticeKinds($report));
+        $this->assertStringContainsString('(the first, #2, ', $report->getNotices()[array_search(ViolationKind::MisdatedCheckpoints, self::noticeKinds($report), true)]->message);
+
+        // both: reported once
+        $both = $stamp(self::checkpoint(CheckpointKind::Seal, 2, $entries[1]['hash'], $redated->hash(), createdAt: $now->add(new \DateInterval('PT50M')))->withId(2));
+        $report = $verifier->verify(self::TABLE, $entries, [$redated, $both]);
+        $this->assertStringStartsWith('2 checkpoints are dated', $report->getNotices()[1]->message);
     }
 
     public function testTheCheckpointsAfterTheFirstTimestampedOneAreExpectedToBeTimestamped(): void

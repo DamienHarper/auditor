@@ -85,8 +85,10 @@ anchored copies keep their value meanwhile. See [Keys](../concepts/integrity.md#
 A signature proves what the holder of the key stated, at the date of its clock. A timestamp authority proves that the
 checkpoint existed at a date, the date of the timestamp, without trusting the application: a stolen key or a wrong
 clock cannot backdate a timestamp. Checkpoints signed again with a stolen key have lost their timestamps
-(`untimestamped_checkpoints`) or got new ones, dated from the rewrite (`late_timestamps`): notices that an authority
-down also gives until the next run, so alert on them when they last. Against someone who holds the key and the
+(`untimestamped_checkpoints`) or got new ones, dated from the rewrite (`late_timestamps` when the rewrite kept their
+date, `misdated_checkpoints` when it dated them after their timestamps or before the checkpoints they follow):
+notices that an authority down, or a wrong clock, also gives, so alert on them when they last. A rewrite that dates
+again every checkpoint from the first one it changes leaves none of them: against someone who holds the key and the
 database, the [anchored copy](../concepts/integrity.md#-anchored-copy) is what proves the rewrite.
 
 ### Which timestamp authority should I use?
@@ -178,7 +180,10 @@ your hosting. See [Compliance](../compliance.md).
    - `untimestamped_checkpoints` (a notice): checkpoints after the first timestamped one have none. Lasting past the
      next seal, they may have been signed again;
    - `late_timestamps` (a notice): checkpoints were timestamped more than a day after their date. Without an outage of
-     the authority at the time, they were signed again: compare with the anchored copy.
+     the authority at the time, they were signed again: compare with the anchored copy;
+   - `misdated_checkpoints` (a notice): checkpoints are dated after their timestamp, or before the checkpoint they
+     follow. Without a wrong clock on the host that sealed them, they were signed again with another date: compare
+     with the anchored copy.
 4. **Rule out the expected causes**: a restored backup, a missing verify key after a rotation, a manual fix or an
    erasure that was not recorded, integrity turned off then on again, an expired certificate of a timestamp authority.
    Each leaves a trace in your records; write it down.
