@@ -162,6 +162,8 @@ your hosting. See [Compliance](../compliance.md).
    - `checkpoint_mismatch`, `broken_checkpoint_chain`, `anchor_mismatch`: checkpoints were changed or deleted;
    - `anchor_unavailable`: the anchored copy cannot be read, or does not exist although the table has checkpoints (it
      was deleted, or never published): the table was verified without it;
+   - `unverifiable`: the table could not be verified at all (a read failed): nothing is proven about it, run the
+     verification again;
    - `invalid_signature`, `unknown_key`, `unsupported_algorithm`, `unsigned_checkpoint`: a checkpoint is not signed
      by a known key (or the verify keys are incomplete);
    - `invalid_timestamp`, `untrusted_timestamp`: a timestamp does not match (or cannot be read), or its certificate

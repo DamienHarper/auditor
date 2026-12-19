@@ -84,6 +84,12 @@ enum ViolationKind: string
     case AnchorUnavailable = 'anchor_unavailable';
 
     /**
+     * The table could not be verified (its entries or its checkpoints could not be read): nothing is proven about it.
+     * Added by the integrations, so that a verification that did not run alerts as a violation does.
+     */
+    case Unverifiable = 'unverifiable';
+
+    /**
      * Notice: no verify key is configured, the signatures of the checkpoints were not checked.
      */
     case UnverifiedCheckpoints = 'unverified_checkpoints';

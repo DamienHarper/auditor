@@ -253,7 +253,8 @@ Run it right after enabling integrity, then seal (`--seal`, or the next schedule
 A chain nobody verifies proves nothing until someone looks. auditor-bundle (`integrity.verify.schedule`) and
 auditor-laravel (`integrity.verify.schedule`) run the verification on a schedule, against the anchored copy when there
 is one, and dispatch a `DH\Auditor\Event\ChainVerifiedEvent` with the report of each table: listen to it to alert (a
-message, a ticket, a page). A violation is never repaired automatically: see
+message, a ticket, a page). A table that cannot be verified (a read failed) gets a report holding an `unverifiable`
+violation, so that the same listener alerts on it, and does not stop the others. A violation is never repaired automatically: see
 [What to do with a violation](../guides/integrity-faq.md#what-should-i-do-when-auditverify-reports-a-violation).
 
 ## 📐 Canonical form
