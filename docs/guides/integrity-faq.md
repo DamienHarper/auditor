@@ -136,7 +136,8 @@ Yes, when each chained audit table is stored in the database of the entities it 
 chain heads and the checkpoints of its own tables, and `audit:verify` and `audit:checkpoint` handle each table on its
 connection; one signing key and one anchored copy can serve them all. Two databases cannot both have a chained audit
 table of the same name (two `Author` entities with an `author` table, for instance): a chained table is named by its
-name alone, so the providers refuse it until one of them is renamed. See
+name alone, so the schema update refuses it, and so do the integrity commands for that table, until one of them is
+renamed (before turning integrity on). See
 [Integrity and a dedicated storage](../concepts/integrity.md#integrity-and-a-dedicated-storage).
 
 ### Does the retention break the chain?

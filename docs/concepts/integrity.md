@@ -84,8 +84,11 @@ Several storages are fine as long as each chained table stays on the connection 
 application with two databases, each audited in itself, chains the audit tables of each one there, with its own chain
 heads and checkpoints, and the integrity commands verify and seal each table on its connection. Two storages cannot
 have a chained audit table of the same name, though: the integrity commands, the checkpoints and their anchored copy
-name a chained table by its name alone, so the providers refuse it, at the schema update and in each integrity command.
-Rename the table of one of the two entities.
+name a chained table by its name alone, so the providers refuse it: the schema update fails, and so does each
+integrity command (verify, seal, adoption, retention) that reaches such a table; the other tables are still served.
+Rename the table of one of the two entities before turning integrity on (the refusal comes before anything is
+chained). Two connections count as two storages, even to one database: entities sharing a chained audit table share
+one connection.
 
 ## 🔗 How it works
 
