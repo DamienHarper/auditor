@@ -319,7 +319,8 @@ from a row, in any language. Version `1`:
 2. `schema_version` is an integer; `type`, `object_id`, `discriminator`, `transaction_id` and `blame_id` are strings.
 3. `diffs`, `extra_data` and `blame` are decoded from JSON; the keys of every object are sorted (byte order), at every
    level; lists keep their order. An object stays an object, even empty (`{}` is not `[]`) or with keys `"0"`, `"1"`…
-   (except an object with a key starting with a NUL byte, read as a PHP array); an integer beyond 64 bits is a float,
+   (except in a value holding a key that starts with a NUL byte, read as PHP arrays: its objects are still sorted
+   by key, but `{}` and an object of keys `"0"`, `"1"`… there become lists); an integer beyond 64 bits is a float,
    as JSON columns store it.
 4. `created_at` is written `Y-m-d H:i:s.u` (six digits of microseconds), without time zone conversion: a value with an
    offset is refused (the column must not hold a time zone). `T` may separate the date and the time, and digits beyond

@@ -46,6 +46,11 @@ final class MaskerTest extends TestCase
         );
     }
 
+    public function testTheSecretIsLeftOutOfTheStackTraces(): void
+    {
+        $this->assertNotSame([], new \ReflectionMethod(Masker::class, '__construct')->getParameters()[0]->getAttributes(\SensitiveParameter::class));
+    }
+
     public function testKeyedHashNeedsASecret(): void
     {
         $this->expectException(InvalidArgumentException::class);

@@ -22,7 +22,7 @@ final readonly class Masker
     /**
      * @param null|string $secret key of the MaskStrategy::KeyedHash hashes (the mask secret of the provider)
      */
-    public function __construct(private ?string $secret = null) {}
+    public function __construct(#[\SensitiveParameter] private ?string $secret = null) {}
 
     /**
      * Returns what the audit stores instead of $value (null stays null).

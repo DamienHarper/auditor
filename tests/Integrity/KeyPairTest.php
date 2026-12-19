@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace DH\Auditor\Tests\Integrity;
 
 use DH\Auditor\Exception\InvalidArgumentException;
+use DH\Auditor\Integrity\CheckpointSigner;
 use DH\Auditor\Integrity\KeyPair;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\Attributes\Small;
@@ -17,6 +18,17 @@ use PHPUnit\Framework\TestCase;
 #[RequiresPhpExtension('sodium')]
 final class KeyPairTest extends TestCase
 {
+    public function testTheSecretKeysAreLeftOutOfTheStackTraces(): void
+    {
+        foreach ([
+            new \ReflectionMethod(KeyPair::class, '__construct'),
+            new \ReflectionMethod(KeyPair::class, 'fromSecretKey'),
+            new \ReflectionMethod(CheckpointSigner::class, '__construct'),
+        ] as $method) {
+            $this->assertNotSame([], $method->getParameters()[0]->getAttributes(\SensitiveParameter::class), $method->class.'::'.$method->name.'() takes a secret key.');
+        }
+    }
+
     public function testGenerateGivesBase64Ed25519Keys(): void
     {
         $keyPair = KeyPair::generate();

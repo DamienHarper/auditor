@@ -296,6 +296,49 @@ final class ChainVerifierTest extends TestCase
         $this->assertFindings([[ViolationKind::BrokenLink, 6]], new ChainVerifier()->verify(self::TABLE, \array_slice($entries, 5), [$early, $later], from: $later));
     }
 
+    public function testVerificationFromASealAcceptsAPruneThatKeptNoEntry(): void
+    {
+        $entries = self::chain(8);
+        $seal = self::checkpoint(CheckpointKind::Seal, 3, $entries[2]['hash'], null)->withId(1);
+        $prune = self::checkpoint(CheckpointKind::Prune, null, $entries[7]['hash'], $seal->hash(), ['deleted' => 8])->withId(2);
+
+        // the head stays at the last deleted entry
+        $report = new ChainVerifier()->verify(self::TABLE, [], [$seal, $prune], $entries[7]['hash'], $seal);
+        $this->assertTrue($report->isValid(), json_encode($report->toArray(), JSON_THROW_ON_ERROR));
+        $this->assertSame($entries[7]['hash'], $report->lastHash);
+
+        $this->assertFindings([[ViolationKind::HeadMismatch, null]], new ChainVerifier()->verify(self::TABLE, [], [$seal, $prune], $entries[6]['hash'], $seal), 'The head must still be the end of the pruned chain.');
+
+        // entries written since: the chain ends with them
+        $since = self::chain(2, 9, $entries[7]['hash']);
+        $report = new ChainVerifier()->verify(self::TABLE, $since, [$seal, $prune], $since[1]['hash'], $seal);
+        $this->assertTrue($report->isValid(), json_encode($report->toArray(), JSON_THROW_ON_ERROR));
+        $this->assertSame($since[1]['hash'], $report->lastHash);
+
+        // a prune that kept an entry deleted entries before the seal: the chain still ends at the sealed entry
+        $kept = self::checkpoint(CheckpointKind::Prune, 2, $entries[0]['hash'], $seal->hash(), ['deleted' => 1])->withId(2);
+        $report = new ChainVerifier()->verify(self::TABLE, [], [$seal, $kept], $entries[2]['hash'], $seal);
+        $this->assertTrue($report->isValid());
+        $this->assertSame($entries[2]['hash'], $report->lastHash);
+
+        // a prune written before the seal is not the end of the chain verified from it
+        $early = self::checkpoint(CheckpointKind::Prune, null, $entries[1]['hash'], null, ['deleted' => 2])->withId(1);
+        $later = self::checkpoint(CheckpointKind::Seal, 3, $entries[2]['hash'], $early->hash())->withId(2);
+        $report = new ChainVerifier()->verify(self::TABLE, [], [$early, $later], $entries[2]['hash'], $later);
+        $this->assertTrue($report->isValid());
+        $this->assertSame($entries[2]['hash'], $report->lastHash);
+
+        // nor from a seal that is not stored (no id): the prunes cannot be ordered after it
+        $unstored = self::checkpoint(CheckpointKind::Seal, 3, $entries[2]['hash'], $early->hash());
+        $report = new ChainVerifier()->verify(self::TABLE, [], [$early, $unstored], $entries[2]['hash'], $unstored);
+        $this->assertTrue($report->isValid(), json_encode($report->toArray(), JSON_THROW_ON_ERROR));
+        $this->assertSame($entries[2]['hash'], $report->lastHash);
+
+        // nor a prune that is not stored
+        $report = new ChainVerifier()->verify(self::TABLE, [], [$seal, self::checkpoint(CheckpointKind::Prune, null, $entries[7]['hash'], $seal->hash(), ['deleted' => 8])], $entries[2]['hash'], $seal);
+        $this->assertSame($entries[2]['hash'], $report->lastHash);
+    }
+
     public function testACheckpointOfAnotherTableIsFound(): void
     {
         $entries = self::chain(3);
