@@ -23,7 +23,12 @@ use DH\Auditor\Tests\Integrity\Anchor\NdjsonCheckpointLogTest;
  */
 final readonly class NdjsonCheckpointLog implements CheckpointPublisherInterface
 {
-    public function __construct(private string $path) {}
+    private LogPosition $position;
+
+    public function __construct(private string $path)
+    {
+        $this->position = new LogPosition();
+    }
 
     /**
      * @throws \RuntimeException when the file does not exist or cannot be written
@@ -114,39 +119,17 @@ final readonly class NdjsonCheckpointLog implements CheckpointPublisherInterface
             throw new InvalidArgumentException(\sprintf('The checkpoint log "%s" cannot be read.', $this->path));
         }
 
-        $checkpoints = [];
-        $number = 0;
-
         try {
             // a checkpoint being appended is read once it is written whole
             if (!flock($handle, LOCK_SH)) {
                 throw new InvalidArgumentException(\sprintf('The checkpoint log "%s" cannot be locked.', $this->path));
             }
 
-            while (false !== ($line = fgets($handle))) {
-                ++$number;
-                if ('' === mb_trim($line)) {
-                    continue;
-                }
-
-                $row = json_decode($line, true);
-                if (!\is_array($row)) {
-                    throw new InvalidArgumentException(\sprintf('Line %d of the checkpoint log "%s" is not JSON: it was changed, or a write failed. Keep the file as evidence, and publish to a new one.', $number, $this->path));
-                }
-
-                try {
-                    /** @var array<string, mixed> $row */
-                    $checkpoints[] = Checkpoint::fromRow($row);
-                } catch (InvalidArgumentException $invalidArgumentException) {
-                    throw new InvalidArgumentException(\sprintf('Line %d of the checkpoint log "%s" is not a checkpoint: %s', $number, $this->path, $invalidArgumentException->getMessage()), 0, $invalidArgumentException);
-                }
-            }
+            return iterator_to_array($this->checkpoints($handle, new LogPosition()), false);
         } finally {
             flock($handle, LOCK_UN);
             fclose($handle);
         }
-
-        return $checkpoints;
     }
 
     /**
@@ -172,21 +155,97 @@ final readonly class NdjsonCheckpointLog implements CheckpointPublisherInterface
      */
     public function publishMissing(iterable $checkpoints): array
     {
-        $anchored = [];
-        foreach ($this->read() as $copy) {
-            $anchored[self::key($copy)] = true;
-        }
-
+        $this->readAppended();
         $published = [];
         foreach ($checkpoints as $checkpoint) {
-            if (!isset($anchored[self::key($checkpoint)])) {
+            if (!isset($this->position->keys[self::key($checkpoint)])) {
                 $this->publish($checkpoint);
-                $anchored[self::key($checkpoint)] = true;
+                $this->position->keys[self::key($checkpoint)] = true;
                 $published[] = $checkpoint;
             }
         }
 
         return $published;
+    }
+
+    /**
+     * Reads the lines appended since the last call (of the same instance): the whole file at the first call, or once
+     * it was replaced (another file) or truncated, so that a run that publishes the missing checkpoints of each table
+     * reads the file once.
+     *
+     * @throws InvalidArgumentException when the file cannot be read, or a line is not a checkpoint
+     */
+    private function readAppended(): void
+    {
+        $handle = @fopen($this->path, 'r');
+        if (false === $handle) {
+            throw new InvalidArgumentException(\sprintf('The checkpoint log "%s" cannot be read.', $this->path));
+        }
+
+        try {
+            if (!flock($handle, LOCK_SH)) {
+                throw new InvalidArgumentException(\sprintf('The checkpoint log "%s" cannot be locked.', $this->path));
+            }
+
+            $stat = fstat($handle);
+            $position = $this->position;
+            if (!\is_array($stat) || $stat['dev'] !== $position->device || $stat['ino'] !== $position->inode || $stat['size'] < $position->offset) {
+                $position->device = \is_array($stat) ? $stat['dev'] : null;
+                $position->inode = \is_array($stat) ? $stat['ino'] : null;
+                $position->offset = 0;
+                $position->lines = 0;
+                $position->keys = [];
+            }
+
+            // read from a copy, kept once every line is read: a line that is not a checkpoint is refused at each call
+            $read = clone $position;
+            foreach ($this->checkpoints($handle, $read) as $checkpoint) {
+                $read->keys[self::key($checkpoint)] = true;
+            }
+
+            [$position->offset, $position->lines, $position->keys] = [$read->offset, $read->lines, $read->keys];
+        } finally {
+            flock($handle, LOCK_UN);
+            fclose($handle);
+        }
+    }
+
+    /**
+     * The checkpoints of the lines from the offset of $position, which follows them (offset and number of lines).
+     *
+     * @param resource $handle
+     *
+     * @return \Generator<int, Checkpoint>
+     *
+     * @throws InvalidArgumentException when a line is not a checkpoint
+     */
+    private function checkpoints($handle, LogPosition $position): \Generator
+    {
+        if ($position->offset > 0 && 0 !== fseek($handle, $position->offset)) {
+            throw new InvalidArgumentException(\sprintf('The checkpoint log "%s" cannot be read.', $this->path));
+        }
+
+        while (false !== ($line = fgets($handle))) {
+            $number = ++$position->lines;
+            $position->offset = (int) ftell($handle);
+            if ('' === mb_trim($line)) {
+                continue;
+            }
+
+            $row = json_decode($line, true);
+            if (!\is_array($row)) {
+                throw new InvalidArgumentException(\sprintf('Line %d of the checkpoint log "%s" is not JSON: it was changed, or a write failed. Keep the file as evidence, and publish to a new one.', $number, $this->path));
+            }
+
+            try {
+                /** @var array<string, mixed> $row */
+                $checkpoint = Checkpoint::fromRow($row);
+            } catch (InvalidArgumentException $invalidArgumentException) {
+                throw new InvalidArgumentException(\sprintf('Line %d of the checkpoint log "%s" is not a checkpoint: %s', $number, $this->path, $invalidArgumentException->getMessage()), 0, $invalidArgumentException);
+            }
+
+            yield $checkpoint;
+        }
     }
 
     /**

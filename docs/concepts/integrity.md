@@ -237,7 +237,9 @@ a line left half written (on an append-only storage) makes the copy unreadable: 
 to a new one.
 
 A checkpoint whose publication failed is appended to the file by the next scheduled seal of auditor-bundle and
-auditor-laravel (`NdjsonCheckpointLog::publishMissing()`), never to a file that does not exist: a copy that was
+auditor-laravel (`NdjsonCheckpointLog::publishMissing()`, which reads the whole file at its first call and only the
+lines appended since at the next ones, so that a run reads it once for every table), never to a file that does not
+exist: a copy that was
 deleted is not written again from the database, whose checkpoints may have been deleted too (the checkpoints of
 tables sealed before the copy was set up are appended by the next seal, once the file is created). A
 verification against a copy that does not exist yet passes for the tables without checkpoint, and reports

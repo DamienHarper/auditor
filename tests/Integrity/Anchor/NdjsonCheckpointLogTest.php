@@ -99,6 +99,60 @@ final class NdjsonCheckpointLogTest extends TestCase
         $this->assertSame([], $log->publishMissing([$unsaved]));
     }
 
+    public function testTheCheckpointsMissingFromTheFileAreLookedForInTheLinesAppendedSince(): void
+    {
+        touch($this->path);
+        $log = new NdjsonCheckpointLog($this->path);
+        $first = new Checkpoint('post_audit', CheckpointKind::Seal, 3, str_repeat('a', 64), null, new \DateTimeImmutable('2026-12-17 21:00:00'), id: 1);
+        $second = new Checkpoint('post_audit', CheckpointKind::Seal, 5, str_repeat('b', 64), $first->hash(), new \DateTimeImmutable('2026-12-17 22:00:00'), id: 2);
+        $third = new Checkpoint('post_audit', CheckpointKind::Seal, 7, str_repeat('c', 64), $second->hash(), new \DateTimeImmutable('2026-12-17 23:00:00'), id: 3);
+        $this->assertSame([$first], $log->publishMissing([$first]));
+
+        // appended by another process: known to the next call
+        new NdjsonCheckpointLog($this->path)->publish($second);
+        $this->assertSame([$third], $log->publishMissing([$first, $second, $third]));
+        $this->assertSame([1, 2, 3], array_map(static fn (Checkpoint $checkpoint): ?int => $checkpoint->id, $log->read()));
+
+        // the lines read before are not read again: a line changed in place since (same size) is left to the verification
+        $content = (string) file_get_contents($this->path);
+        $line = mb_strlen(mb_substr($content, 0, (int) mb_strpos($content, "\n", 0, '8bit'), '8bit'), '8bit');
+        $handle = fopen($this->path, 'r+');
+        \assert(false !== $handle);
+        fwrite($handle, str_repeat('x', $line));
+        fclose($handle);
+        $this->assertSame([], $log->publishMissing([$first, $second, $third]));
+
+        // a line appended since that is not a checkpoint is refused, with its number, at each call
+        file_put_contents($this->path, "not json\n", FILE_APPEND);
+        foreach ([1, 2] as $call) {
+            try {
+                $log->publishMissing([$first]);
+                $this->fail('A line that is not JSON must be refused.');
+            } catch (InvalidArgumentException $invalidArgumentException) {
+                $this->assertStringStartsWith(\sprintf('Line 4 of the checkpoint log "%s" is not JSON', $this->path), $invalidArgumentException->getMessage(), (string) $call);
+            }
+        }
+
+        // a file truncated, or replaced by another, is read again from its start
+        file_put_contents($this->path, '');
+        $this->assertSame([$first, $second], $log->publishMissing([$first, $second]));
+        $replaced = $this->path.'.new';
+        file_put_contents($replaced, (string) json_encode(['id' => $first->id, ...$first->toRow()], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)."\n");
+        rename($replaced, $this->path);
+        $this->assertSame([$second, $third], $log->publishMissing([$first, $second, $third]));
+        $this->assertSame([1, 2, 3], array_map(static fn (Checkpoint $checkpoint): ?int => $checkpoint->id, $log->read()));
+
+        // its lines counted from its start again
+        file_put_contents($this->path, "not json\n");
+
+        try {
+            $log->publishMissing([$first]);
+            $this->fail('A line that is not JSON must be refused.');
+        } catch (InvalidArgumentException $invalidArgumentException) {
+            $this->assertStringStartsWith(\sprintf('Line 1 of the checkpoint log "%s" is not JSON', $this->path), $invalidArgumentException->getMessage());
+        }
+    }
+
     public function testALineThatIsNotJsonIsRefused(): void
     {
         file_put_contents($this->path, "not json\n");
