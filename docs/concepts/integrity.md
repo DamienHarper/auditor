@@ -80,6 +80,13 @@ When you need both on the same entity:
 
 The entities that are not chained can still be stored in a dedicated database.
 
+Several storages are fine as long as each chained table stays on the connection of the entities it audits: an
+application with two databases, each audited in itself, chains the audit tables of each one there, with its own chain
+heads and checkpoints, and the integrity commands verify and seal each table on its connection. Two storages cannot
+have a chained audit table of the same name, though: the integrity commands, the checkpoints and their anchored copy
+name a chained table by its name alone, so the providers refuse it, at the schema update and in each integrity command.
+Rename the table of one of the two entities.
+
 ## 🔗 How it works
 
 ```text

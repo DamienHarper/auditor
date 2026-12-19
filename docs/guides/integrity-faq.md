@@ -130,6 +130,15 @@ separately. Give the audit tables their own permissions in the application datab
 outside it. The tables that are not chained can be stored elsewhere. See
 [Integrity and a dedicated storage](../concepts/integrity.md#integrity-and-a-dedicated-storage).
 
+### Can an application with several databases chain its audit tables?
+
+Yes, when each chained audit table is stored in the database of the entities it audits: each database then holds the
+chain heads and the checkpoints of its own tables, and `audit:verify` and `audit:checkpoint` handle each table on its
+connection; one signing key and one anchored copy can serve them all. Two databases cannot both have a chained audit
+table of the same name (two `Author` entities with an `author` table, for instance): a chained table is named by its
+name alone, so the providers refuse it until one of them is renamed. See
+[Integrity and a dedicated storage](../concepts/integrity.md#integrity-and-a-dedicated-storage).
+
 ### Does the retention break the chain?
 
 No: on a chained table, it removes the start of the chain only, and records a signed `prune` checkpoint that becomes
