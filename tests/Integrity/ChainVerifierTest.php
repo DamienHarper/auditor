@@ -374,6 +374,14 @@ final class ChainVerifierTest extends TestCase
 
         $this->assertTrue(new ChainVerifier()->verify(self::TABLE, self::chain(5), adoption: 3)->isValid(), 'Linked after the old entries.');
 
+        // nothing written since the activation: the head is still at the genesis
+        foreach ([[...self::chain(2), ['id' => 3, 'hash' => null, 'previous_hash' => null] + EntryHasherTest::row()], self::chain(3)] as $old) {
+            $report = new ChainVerifier()->verify(self::TABLE, $old, head: EntryHasher::GENESIS, adoption: 3);
+            $this->assertTrue($report->isValid(), (string) json_encode($report->toArray()));
+            $this->assertSame(EntryHasher::GENESIS, $report->lastHash);
+            $this->assertFindings([[ViolationKind::HeadMismatch, null]], new ChainVerifier()->verify(self::TABLE, $old, head: hash('sha256', 'forged'), adoption: 3));
+        }
+
         // the chain starts again once, at the first entry after the old ones
         $this->assertFindings([[ViolationKind::BrokenLink, 3]], new ChainVerifier()->verify(self::TABLE, [...self::chain(2), ...self::chain(1, 3), ...$since], head: $since[1]['hash'], adoption: 3));
         $this->assertFindings([[ViolationKind::BrokenLink, 5]], new ChainVerifier()->verify(self::TABLE, [...self::chain(3), ...self::chain(1, 4), ...self::chain(1, 5)], adoption: 3));

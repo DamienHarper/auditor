@@ -154,6 +154,11 @@ final readonly class ChainVerifier
             }
         }
 
+        // An adoption in progress with no entry chained since the activation: that chain, empty, is at the genesis.
+        if ($restart) {
+            $lastHash = EntryHasher::GENESIS;
+        }
+
         // Without entries, the chain ends where the last prune left it.
         $lastHash ??= [] === $prunes ? EntryHasher::GENESIS : $prunes[array_key_last($prunes)]->entryHash;
         $report->lastHash = $lastHash;

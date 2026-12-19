@@ -41,7 +41,8 @@ final readonly class Rfc3161TimestampAuthority implements TimestampAuthorityInte
 
     /**
      * The name, or the URL without its credentials (user, password, query string): the name is stored with each
-     * timestamp and shown in the messages.
+     * timestamp and shown in the messages. A query string, which may hold a key, is named by a digest of it, so that
+     * two authorities that differ only by it keep their own timestamps; a URL that cannot be read, by a digest of it.
      */
     public function getName(): string
     {
@@ -51,10 +52,11 @@ final readonly class Rfc3161TimestampAuthority implements TimestampAuthorityInte
 
         $parts = parse_url($this->url);
         if (!\is_array($parts) || !isset($parts['scheme'], $parts['host'])) {
-            return $this->url;
+            return 'tsa#'.mb_substr(hash('sha256', $this->url), 0, 12);
         }
 
-        return $parts['scheme'].'://'.$parts['host'].(isset($parts['port']) ? ':'.$parts['port'] : '').($parts['path'] ?? '');
+        return $parts['scheme'].'://'.$parts['host'].(isset($parts['port']) ? ':'.$parts['port'] : '').($parts['path'] ?? '')
+            .(isset($parts['query']) ? '#'.mb_substr(hash('sha256', $parts['query']), 0, 12) : '');
     }
 
     public function timestamp(string $hash): Timestamp

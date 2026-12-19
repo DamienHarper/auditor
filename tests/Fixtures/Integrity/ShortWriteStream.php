@@ -5,7 +5,8 @@ declare(strict_types=1);
 namespace DH\Auditor\Tests\Fixtures\Integrity;
 
 /**
- * A file that takes 10 bytes, then no more (a full disk); it can be truncated, or refuse to be opened.
+ * A file that takes 10 bytes, then no more (a full disk); it can be truncated, or refuse to be opened. As a stream
+ * wrapper (an object storage mounted by a library), it cannot be synced.
  */
 final class ShortWriteStream
 {
@@ -14,6 +15,16 @@ final class ShortWriteStream
     public static string $written = '';
 
     public static bool $opens = true;
+
+    /**
+     * Bytes the file takes before it is full.
+     */
+    public static int $capacity = 10;
+
+    /**
+     * Whether the storage accepts what was written (an object storage uploads on flush).
+     */
+    public static bool $flushes = true;
 
     public static bool $truncates = true;
 
@@ -85,13 +96,18 @@ final class ShortWriteStream
 
     public function stream_write(string $data): int
     {
-        $bytes = mb_substr($data, 0, max(0, 10 - mb_strlen(self::$written)));
+        $bytes = mb_substr($data, 0, max(0, self::$capacity - mb_strlen(self::$written)));
         self::$written .= $bytes;
 
         return mb_strlen($bytes);
     }
 
     public function stream_flush(): bool
+    {
+        return self::$flushes;
+    }
+
+    public function stream_eof(): bool
     {
         return true;
     }

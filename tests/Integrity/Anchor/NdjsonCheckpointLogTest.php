@@ -119,17 +119,22 @@ final class NdjsonCheckpointLogTest extends TestCase
         new NdjsonCheckpointLog($this->path)->read();
     }
 
-    public function testTheLineOfACheckpointStartsOnALineOfItsOwn(): void
+    public function testAFileEndingWithAnIncompleteLineIsRefused(): void
     {
-        // the end of a line that a failed write left
+        // the end of a line that a failed write left, which could not be taken back: the copy cannot be read
         file_put_contents($this->path, '{"id":1,"audit_');
-        new NdjsonCheckpointLog($this->path)->publish(new Checkpoint('post_audit', CheckpointKind::Seal, 1, EntryHasher::GENESIS, null, new \DateTimeImmutable(), id: 2));
+        $log = new NdjsonCheckpointLog($this->path);
 
-        $lines = file($this->path, FILE_IGNORE_NEW_LINES);
-        $this->assertIsArray($lines);
-        $this->assertCount(2, $lines);
-        $this->assertSame('{"id":1,"audit_', $lines[0]);
-        $this->assertStringStartsWith('{"id":2,', $lines[1]);
+        try {
+            $log->publish(new Checkpoint('post_audit', CheckpointKind::Seal, 1, EntryHasher::GENESIS, null, new \DateTimeImmutable(), id: 2));
+            $this->fail('A copy that cannot be read must not be appended to.');
+        } catch (\RuntimeException $runtimeException) {
+            $this->assertSame(\sprintf('The checkpoint log "%s" ends with an incomplete line (a write failed and could not be taken back): keep the file as evidence, and publish to a new one.', $this->path), $runtimeException->getMessage());
+        }
+
+        $this->assertSame('{"id":1,"audit_', file_get_contents($this->path));
+        $this->expectException(InvalidArgumentException::class);
+        $log->read();
     }
 
     #[TestWith([true, 0])]
@@ -147,6 +152,27 @@ final class NdjsonCheckpointLogTest extends TestCase
             $this->assertSame($left, mb_strlen(ShortWriteStream::$written), 'The part written is taken back where the storage allows it.');
         } finally {
             ShortWriteStream::$truncates = true;
+            stream_wrapper_unregister(ShortWriteStream::SCHEME);
+        }
+    }
+
+    public function testAFileOfAStreamWrapperIsWritten(): void
+    {
+        // a stream wrapper cannot be synced: it reports a failed write on flush
+        stream_wrapper_register(ShortWriteStream::SCHEME, ShortWriteStream::class);
+        ShortWriteStream::$capacity = 100_000;
+
+        try {
+            new NdjsonCheckpointLog(ShortWriteStream::SCHEME.'://log')->publish(new Checkpoint('post_audit', CheckpointKind::Seal, 1, EntryHasher::GENESIS, null, new \DateTimeImmutable(), id: 3));
+            $this->assertStringStartsWith('{"id":3,', ShortWriteStream::$written);
+            $this->assertStringEndsWith("}\n", ShortWriteStream::$written);
+
+            ShortWriteStream::$flushes = false;
+            $this->expectExceptionObject(new \RuntimeException(\sprintf('The checkpoint log "%s://log" cannot be written.', ShortWriteStream::SCHEME)));
+            new NdjsonCheckpointLog(ShortWriteStream::SCHEME.'://log')->publish(new Checkpoint('post_audit', CheckpointKind::Seal, 1, EntryHasher::GENESIS, null, new \DateTimeImmutable(), id: 4));
+        } finally {
+            ShortWriteStream::$flushes = true;
+            ShortWriteStream::$capacity = 10;
             stream_wrapper_unregister(ShortWriteStream::SCHEME);
         }
     }

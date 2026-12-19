@@ -73,9 +73,13 @@ final class Rfc3161TimestampAuthorityTest extends TestCase
         $factory = new Psr17Factory();
         $client = $this->createStub(ClientInterface::class);
 
-        $this->assertSame('https://tsa.example:8443/tsr', new Rfc3161TimestampAuthority('https://key:secret@tsa.example:8443/tsr?api_key=secret#x', $client, $factory, $factory)->getName());
+        $this->assertSame('https://tsa.example:8443/tsr', new Rfc3161TimestampAuthority('https://key:secret@tsa.example:8443/tsr#x', $client, $factory, $factory)->getName());
         $this->assertSame('http://tsa.example', new Rfc3161TimestampAuthority('http://tsa.example', $client, $factory, $factory)->getName());
-        $this->assertSame('not a url', new Rfc3161TimestampAuthority('not a url', $client, $factory, $factory)->getName());
+        // a query string, which may hold a key, by a digest of it: two accounts are two authorities
+        $this->assertSame('https://tsa.example/tsr#'.mb_substr(hash('sha256', 'api_key=secret'), 0, 12), new Rfc3161TimestampAuthority('https://tsa.example/tsr?api_key=secret', $client, $factory, $factory)->getName());
+        $this->assertNotSame(new Rfc3161TimestampAuthority('https://tsa.example/tsr?account=A', $client, $factory, $factory)->getName(), new Rfc3161TimestampAuthority('https://tsa.example/tsr?account=B', $client, $factory, $factory)->getName());
+        // a URL that cannot be read may be credentials alone
+        $this->assertSame('tsa#'.mb_substr(hash('sha256', 'user:secret@tsa'), 0, 12), new Rfc3161TimestampAuthority('user:secret@tsa', $client, $factory, $factory)->getName());
     }
 
     public function testAnUnreachableAuthorityFails(): void
@@ -97,7 +101,7 @@ final class Rfc3161TimestampAuthorityTest extends TestCase
             $authority->timestamp(hash('sha256', 'checkpoint'));
             $this->fail('An unreachable authority must fail.');
         } catch (TimestampException $timestampException) {
-            $this->assertSame('The timestamp authority https://tsa.example/tsr cannot be reached: cURL error 7 for https://***:***@tsa.example/tsr?*** (user ***, password ***)', $timestampException->getMessage());
+            $this->assertSame('The timestamp authority https://tsa.example/tsr#'.mb_substr(hash('sha256', 'api_key=token'), 0, 12).' cannot be reached: cURL error 7 for https://***:***@tsa.example/tsr?*** (user ***, password ***)', $timestampException->getMessage());
             $this->assertNull($timestampException->getPrevious(), 'The exception of the client, which names them, is left out.');
         }
 

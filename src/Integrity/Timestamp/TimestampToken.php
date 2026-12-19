@@ -21,17 +21,35 @@ final readonly class TimestampToken
 
     private const string OID_TST_INFO = '1.2.840.113549.1.9.16.1.4';
 
+    private const string OID_SIGNING_CERTIFICATE = '1.2.840.113549.1.9.16.2.12';
+
+    private const string OID_SIGNING_CERTIFICATE_V2 = '1.2.840.113549.1.9.16.2.47';
+
     /**
-     * @param string             $der           the token: a CMS ContentInfo, DER encoded
-     * @param string             $tstInfo       the signed TSTInfo, DER encoded
-     * @param string             $policy        policy of the authority (object identifier)
-     * @param string             $hashAlgorithm algorithm of the message imprint (object identifier)
-     * @param string             $hashedMessage the message imprint (raw bytes)
-     * @param string             $serialNumber  serial number of the token, in hexadecimal
-     * @param \DateTimeImmutable $genTime       date of the token (UTC)
-     * @param null|string        $nonce         nonce of the request, in hexadecimal
-     * @param list<string>       $certificates  the certificates the token carries (DER encoded): the signer, often
-     *                                          its chain
+     * The hash algorithms an ESSCertIDv2 can name, by object identifier (hash() names).
+     */
+    private const array HASH_ALGORITHMS = [
+        '1.3.14.3.2.26' => 'sha1',
+        self::OID_SHA256 => 'sha256',
+        '2.16.840.1.101.3.4.2.2' => 'sha384',
+        '2.16.840.1.101.3.4.2.3' => 'sha512',
+    ];
+
+    /**
+     * @param string                      $der                the token: a CMS ContentInfo, DER encoded
+     * @param string                      $tstInfo            the signed TSTInfo, DER encoded
+     * @param string                      $policy             policy of the authority (object identifier)
+     * @param string                      $hashAlgorithm      algorithm of the message imprint (object identifier)
+     * @param string                      $hashedMessage      the message imprint (raw bytes)
+     * @param string                      $serialNumber       serial number of the token, in hexadecimal
+     * @param \DateTimeImmutable          $genTime            date of the token (UTC)
+     * @param null|string                 $nonce              nonce of the request, in hexadecimal
+     * @param list<string>                $certificates       the certificates the token carries (DER encoded): the signer, often
+     *                                                        its chain
+     * @param null|array{?string, string} $signingCertificate the certificate that signed the token, as its signed
+     *                                                        signingCertificate(V2) attribute names it (RFC 3161 §
+     *                                                        2.4.1, RFC 5035): the hash() name of the algorithm (null
+     *                                                        when unknown) and the hash; null without the attribute
      */
     private function __construct(
         public string $der,
@@ -43,6 +61,7 @@ final readonly class TimestampToken
         public \DateTimeImmutable $genTime,
         public ?string $nonce,
         public array $certificates = [],
+        public ?array $signingCertificate = null,
     ) {}
 
     /**
@@ -85,7 +104,17 @@ final readonly class TimestampToken
         Der::expect($encapsulated[1][0], Der::context(0));
         [, $tstInfo] = Der::readOne($encapsulated[1][1], Der::OCTET_STRING);
 
-        return self::fromTstInfo($der, $tstInfo, $certificates);
+        // signerInfos SET OF SignerInfo, the last element: the attributes of the first signer
+        [$tag, $signerInfos] = $signedData[array_key_last($signedData)];
+        Der::expect($tag, Der::SET);
+        $signers = Der::children($signerInfos);
+        if ([] === $signers) {
+            throw new InvalidArgumentException('A time-stamp token must have a signer.');
+        }
+
+        Der::expect($signers[0][0], Der::SEQUENCE);
+
+        return self::fromTstInfo($der, $tstInfo, $certificates, self::signingCertificate($signers[0][1]));
     }
 
     /**
@@ -97,11 +126,69 @@ final readonly class TimestampToken
     }
 
     /**
-     * @param list<string> $certificates
+     * The first ESSCertID(v2) of the signingCertificate(V2) attribute of a SignerInfo: the one of the signer.
+     *
+     * @return null|array{?string, string}
      *
      * @throws InvalidArgumentException
      */
-    private static function fromTstInfo(string $der, string $tstInfo, array $certificates): self
+    private static function signingCertificate(string $signerInfo): ?array
+    {
+        // SignerInfo ::= SEQUENCE { version, sid, digestAlgorithm, signedAttrs [0] IMPLICIT SET OF Attribute OPTIONAL, … }
+        foreach (Der::children($signerInfo) as [$tag, $attributes]) {
+            if (Der::context(0) !== $tag) {
+                continue;
+            }
+
+            // Attribute ::= SEQUENCE { attrType OID, attrValues SET }
+            foreach (Der::children($attributes) as [$attributeTag, $attribute]) {
+                Der::expect($attributeTag, Der::SEQUENCE);
+                $parts = Der::children($attribute);
+                if (2 !== \count($parts) || Der::OID !== $parts[0][0] || Der::SET !== $parts[1][0]) {
+                    throw new InvalidArgumentException('Invalid signed attribute.');
+                }
+
+                $type = Der::decodeOid($parts[0][1]);
+                if (self::OID_SIGNING_CERTIFICATE !== $type && self::OID_SIGNING_CERTIFICATE_V2 !== $type) {
+                    continue;
+                }
+
+                // SigningCertificate(V2) ::= SEQUENCE { certs SEQUENCE OF ESSCertID(v2), policies OPTIONAL }
+                $value = Der::children($parts[1][1]);
+                $certificates = 1 === \count($value) && Der::SEQUENCE === $value[0][0] ? Der::children($value[0][1]) : [];
+                $certificates = [] !== $certificates && Der::SEQUENCE === $certificates[0][0] ? Der::children($certificates[0][1]) : [];
+                $ids = [] !== $certificates && Der::SEQUENCE === $certificates[0][0] ? Der::children($certificates[0][1]) : [];
+                if ([] === $ids) {
+                    throw new InvalidArgumentException('Invalid signingCertificate attribute.');
+                }
+
+                // ESSCertID ::= SEQUENCE { certHash OCTET STRING (SHA-1), issuerSerial OPTIONAL }
+                // ESSCertIDv2 ::= SEQUENCE { hashAlgorithm AlgorithmIdentifier DEFAULT sha256, certHash, issuerSerial OPTIONAL }
+                $algorithm = self::OID_SIGNING_CERTIFICATE === $type ? 'sha1' : 'sha256';
+                if (self::OID_SIGNING_CERTIFICATE_V2 === $type && Der::SEQUENCE === $ids[0][0]) {
+                    $identifier = Der::children($ids[0][1]);
+                    $algorithm = [] !== $identifier && Der::OID === $identifier[0][0] ? self::HASH_ALGORITHMS[Der::decodeOid($identifier[0][1])] ?? null : null;
+                    array_shift($ids);
+                }
+
+                if ([] === $ids || Der::OCTET_STRING !== $ids[0][0]) {
+                    throw new InvalidArgumentException('Invalid signingCertificate attribute.');
+                }
+
+                return [$algorithm, $ids[0][1]];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param list<string>                $certificates
+     * @param null|array{?string, string} $signingCertificate
+     *
+     * @throws InvalidArgumentException
+     */
+    private static function fromTstInfo(string $der, string $tstInfo, array $certificates, ?array $signingCertificate): self
     {
         // TSTInfo ::= SEQUENCE { version, policy, messageImprint, serialNumber, genTime, accuracy?, ordering?, nonce?, tsa [0]?, extensions [1]? }
         [, $content] = Der::readOne($tstInfo, Der::SEQUENCE);
@@ -143,6 +230,7 @@ final readonly class TimestampToken
             self::date($fields[4][1]),
             $nonce,
             $certificates,
+            $signingCertificate,
         );
     }
 

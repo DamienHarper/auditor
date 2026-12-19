@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace DH\Auditor\Tests\Fixtures\Integrity;
 
+use DH\Auditor\Integrity\Timestamp\Der;
 use DH\Auditor\Integrity\Timestamp\TimestampToken;
 
 /**
@@ -71,6 +72,74 @@ final class TestTsa
         self::run(['cms', '-sign', '-binary', '-nodetach', '-nosmimecap', '-md', 'sha256', '-econtent_type', '1.2.840.113549.1.9.16.1.4', '-signer', $fixtures.'/plain.crt', '-inkey', $fixtures.'/plain.key', '-in', $directory.'/tst-info.der', '-outform', 'DER', '-out', $directory.'/token.der']);
 
         return (string) file_get_contents($directory.'/token.der');
+    }
+
+    /**
+     * A token (DER) of $hash signed with the key of $signer (a certificate of the fixtures directory), built by hand
+     * (`openssl ts` refuses a certificate without the time-stamping purpose, `openssl cms` writes no
+     * signingCertificate attribute): the TSTInfo of a genuine token, the certificate of $signer, and signed attributes
+     * whose signingCertificateV2 names $essCertificate (another fixture, or the signer when null) by its SHA-256 (the
+     * default algorithm), or by $essAlgorithm: "sha1" for a signingCertificate attribute (version 1), the hash()
+     * name or the object identifier of another one; without $ess, the token has no signingCertificate attribute.
+     */
+    public static function signedToken(string $hash, string $signer = 'tsa', ?string $essCertificate = null, bool $ess = true, ?string $essAlgorithm = null): string
+    {
+        $tstInfo = TimestampToken::fromDer(self::token($hash))->tstInfo;
+        $certificate = self::certificate($signer);
+        $key = openssl_pkey_get_private((string) file_get_contents(self::DIRECTORY.'/'.$signer.'.key'));
+        \assert(false !== $key);
+
+        // tbsCertificate ::= SEQUENCE { [0] version, serialNumber, signature, issuer, … }
+        [, $certificateContent] = Der::readOne($certificate, Der::SEQUENCE);
+        $tbs = Der::children(Der::children($certificateContent)[0][1]);
+        $issuerAndSerial = Der::sequence($tbs[3][2], $tbs[1][2]);
+
+        $attributes = [
+            Der::sequence(Der::oid('1.2.840.113549.1.9.3'), Der::element(Der::SET, Der::oid('1.2.840.113549.1.9.16.1.4'))),
+            Der::sequence(Der::oid('1.2.840.113549.1.9.4'), Der::element(Der::SET, Der::octetString(hash('sha256', $tstInfo, true)))),
+        ];
+        if ($ess) {
+            $named = self::certificate($essCertificate ?? $signer);
+            $oids = ['sha256' => TimestampToken::OID_SHA256, 'sha384' => '2.16.840.1.101.3.4.2.2', 'sha512' => '2.16.840.1.101.3.4.2.3'];
+            $attributes[] = match ($essAlgorithm) {
+                null => Der::sequence(Der::oid('1.2.840.113549.1.9.16.2.47'), Der::element(Der::SET, Der::sequence(Der::sequence(Der::sequence(Der::octetString(hash('sha256', $named, true))))))),
+                'sha1' => Der::sequence(Der::oid('1.2.840.113549.1.9.16.2.12'), Der::element(Der::SET, Der::sequence(Der::sequence(Der::sequence(Der::octetString(hash('sha1', $named, true))))))),
+                default => Der::sequence(Der::oid('1.2.840.113549.1.9.16.2.47'), Der::element(Der::SET, Der::sequence(Der::sequence(Der::sequence(
+                    Der::sequence(Der::oid($oids[$essAlgorithm] ?? $essAlgorithm)),
+                    Der::octetString(hash(isset($oids[$essAlgorithm]) ? $essAlgorithm : 'sha256', $named, true)),
+                ))))),
+            };
+        }
+
+        // a SET OF is encoded sorted (DER), and signed as a SET
+        sort($attributes, SORT_STRING);
+        $signedAttributes = implode('', $attributes);
+        openssl_sign(Der::element(Der::SET, $signedAttributes), $signature, $key, OPENSSL_ALGO_SHA256);
+        \assert(\is_string($signature));
+
+        $sha256 = Der::sequence(Der::oid(TimestampToken::OID_SHA256));
+        $signerInfo = Der::sequence(
+            Der::integer("\1"),
+            $issuerAndSerial,
+            $sha256,
+            Der::element(Der::context(0), $signedAttributes),
+            Der::sequence(Der::oid('1.2.840.10045.4.3.2')),
+            Der::octetString($signature),
+        );
+        $encapsulated = Der::sequence(Der::oid('1.2.840.113549.1.9.16.1.4'), Der::element(Der::context(0), Der::octetString($tstInfo)));
+        $signedData = Der::sequence(Der::integer("\3"), Der::element(Der::SET, $sha256), $encapsulated, Der::element(Der::context(0), $certificate), Der::element(Der::SET, $signerInfo));
+
+        return Der::sequence(Der::oid('1.2.840.113549.1.7.2'), Der::element(Der::context(0), $signedData));
+    }
+
+    /**
+     * The DER of a certificate of the fixtures directory.
+     */
+    public static function certificate(string $name): string
+    {
+        $pem = (string) file_get_contents(self::DIRECTORY.'/'.$name.'.crt');
+
+        return (string) base64_decode(preg_replace('/-----[A-Z ]+-----|\s/', '', $pem) ?? '', true);
     }
 
     private static function workDirectory(string $signer = 'tsa', bool $chain = false): string

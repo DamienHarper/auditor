@@ -183,8 +183,10 @@ right after sealing (`audit:checkpoint`):
   the one that was timestamped;
 - `audit:verify` checks each token: its CMS signature, the certificate chain up to the trusted root certificates (built
   with the certificates the token carries, then the untrusted certificates configured: intermediate certificates, or
-  the certificate of an authority that does not send it), the time-stamping usage of the certificate and the message
-  imprint. It counts the timestamped checkpoints and gives the date of the latest. A token that does not match is
+  the certificate of an authority that does not send it), the certificate that signed the token against the one its
+  signed `signingCertificate` attribute names (RFC 3161 § 2.4.1: another certificate of the same key cannot stand
+  for it), the time-stamping usage of that certificate (an extended key usage marked critical, time stamping its only
+  usage: RFC 3161 § 2.3) and the message imprint. It counts the timestamped checkpoints and gives the date of the latest. A token that does not match is
   `invalid_timestamp`; one whose chain cannot be verified (or whose certificate cannot be found) is
   `untrusted_timestamp`, unless another timestamp of the checkpoint is valid: then it is the `superseded_timestamps`
   notice; without trusted certificates (or `ext-openssl`), the tokens are reported as `unverified_timestamps`, a
@@ -195,10 +197,12 @@ right after sealing (`audit:checkpoint`):
 
 Any RFC 3161 authority works: a free one (FreeTSA, the authorities of some certificate vendors) for a proof against
 the application itself, a **qualified** one (eIDAS, listed on the EU Trust List) when the date must have a legal
-presumption of accuracy. The certificate chain is checked at the date of the verification: once the certificate of an
-authority has expired, its old tokens are no longer trusted. Timestamping with a second authority, whose certificate
-expires later, keeps the checkpoints provable: the tokens of the first are then the `superseded_timestamps` notice,
-not a violation. Another kind of proof (a blockchain anchor, an
+presumption of accuracy. The certificate chain is checked at the date of the verification (OpenSSL, through PHP,
+checks a chain at the current date only, and a validation written by hand at the date of the token would be weaker):
+once the certificate of an authority has expired, its old tokens are no longer trusted. Timestamping with a second
+authority, whose certificate expires later, keeps the checkpoints provable: the tokens of the first are then the
+`superseded_timestamps` notice, not a violation. An authority added later timestamps, at the next run, the checkpoints
+sealed before it: add one before the certificate of the current one expires. Another kind of proof (a blockchain anchor, an
 OpenTimestamps proof) is a `TimestampAuthorityInterface` with another `type`: verification reports it as unverified
 until a version knows how to check it.
 
@@ -210,7 +214,9 @@ $authority = new Rfc3161TimestampAuthority('https://freetsa.org/tsr', $client, $
 ```
 
 The credentials of a URL (`https://user:password@…`, a query string holding a key) are left out of the name stored
-with each timestamp and of the error messages, which end up in the logs.
+with each timestamp and of the error messages, which end up in the logs: a query string is named by a digest of it (two
+accounts of one authority are two authorities), a URL that cannot be read by a digest of the whole. Give a `name` to
+keep a readable one.
 
 ## 📌 Anchored copy
 
@@ -259,7 +265,10 @@ chain from its first entry:
   it chained are unchained again;
 - entries in a legacy format that a provider would still convert are refused: convert them first.
 
-Run it right after enabling integrity, then seal (`--seal`, or the next scheduled `audit:checkpoint`).
+Run it right after enabling integrity, then seal (`--seal`, or the next scheduled `audit:checkpoint`). Until the first
+checkpoint, the chain does not resist someone who can write the database: its hashes have no key, so the entries,
+adopted or not, can be rewritten with their hashes recomputed, and an adoption in progress cannot be sealed. The
+first seal is what fixes them.
 
 ## 🩺 Scheduled verification
 

@@ -9,7 +9,8 @@ use DH\Auditor\Tests\Integrity\Timestamp\TimestampVerifierTest;
 
 /**
  * Verifies the RFC 3161 timestamps of the checkpoints (ext-openssl): the token is about the checkpoint, its CMS
- * signature is valid, and the certificate that signed it is a time-stamping certificate that chains to one of the
+ * signature is valid, its signed signingCertificate(V2) attribute names the certificate that signed it, and that
+ * certificate is a time-stamping one (extended key usage critical, time stamping only) that chains to one of the
  * trusted certificates (the root certificates of the authorities, PEM files).
  *
  * The chain is built with the certificates the token carries and the untrusted certificates configured (intermediate
@@ -21,7 +22,11 @@ use DH\Auditor\Tests\Integrity\Timestamp\TimestampVerifierTest;
  */
 final readonly class TimestampVerifier
 {
-    private const string EKU_TIME_STAMPING = 'Time Stamping';
+    /**
+     * X509_PURPOSE_TIMESTAMP_SIGN of OpenSSL, which PHP does not define: an extended key usage marked critical whose
+     * only usage is time stamping (RFC 3161 § 2.3), on top of the chain.
+     */
+    private const int PURPOSE_TIME_STAMP_SIGN = 9;
 
     /**
      * @param list<string> $trustedCertificates   PEM files of the certificates trusted as roots
@@ -95,7 +100,7 @@ final readonly class TimestampVerifier
                 return TimestampStatus::Unverified;
             }
 
-            return $this->isTrusted((string) file_get_contents($signer), $untrusted) ? TimestampStatus::Valid : TimestampStatus::Untrusted;
+            return $this->isTrusted((string) file_get_contents($signer), $untrusted, $token) ? TimestampStatus::Valid : TimestampStatus::Untrusted;
         } finally {
             while (false !== openssl_error_string()) {
                 // drop the errors of a failed verification, so that they do not show up in a later call
@@ -169,7 +174,7 @@ final readonly class TimestampVerifier
         return $file;
     }
 
-    private function isTrusted(string $pem, ?string $untrusted): bool
+    private function isTrusted(string $pem, ?string $untrusted, TimestampToken $token): bool
     {
         // the signer, as openssl_cms_verify() wrote it (the first certificate of the file)
         $certificate = @openssl_x509_read($pem);
@@ -177,13 +182,16 @@ final readonly class TimestampVerifier
             return false;
         }
 
-        $parsed = openssl_x509_parse($certificate);
-        $extensions = \is_array($parsed) && \is_array($parsed['extensions'] ?? null) ? $parsed['extensions'] : [];
-        $extendedKeyUsage = \is_string($extensions['extendedKeyUsage'] ?? null) ? $extensions['extendedKeyUsage'] : '';
-        if (!\in_array(self::EKU_TIME_STAMPING, array_map(mb_trim(...), explode(',', $extendedKeyUsage)), true)) {
+        // the signingCertificate(V2) attribute, covered by the signature, names the certificate of the authority
+        // (RFC 3161 § 2.4.1): another certificate of the same key cannot stand for it (a certificate that cannot be
+        // exported is named by no hash)
+        openssl_x509_export($certificate, $exported);
+        $der = \is_string($exported) ? (string) base64_decode(preg_replace('/-----[A-Z ]+-----|\s/', '', $exported) ?? '', true) : '';
+        [$algorithm, $hash] = $token->signingCertificate ?? [null, ''];
+        if (null === $algorithm || !hash_equals($hash, hash($algorithm, $der, true))) {
             return false;
         }
 
-        return true === openssl_x509_checkpurpose($certificate, X509_PURPOSE_ANY, $this->trustedCertificates, $untrusted);
+        return true === openssl_x509_checkpurpose($certificate, self::PURPOSE_TIME_STAMP_SIGN, $this->trustedCertificates, $untrusted);
     }
 }

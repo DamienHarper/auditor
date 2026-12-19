@@ -169,4 +169,30 @@ final class TimestampVerifierTest extends TestCase
         $this->assertSame(TimestampStatus::Untrusted, $verifier->verify($timestamp, $this->hash));
         $this->assertSame(TimestampStatus::Unverified, new TimestampVerifier()->verify($timestamp, $this->hash), 'The signature itself is valid.');
     }
+
+    public function testTheSigningCertificateAttributeMustNameTheSigner(): void
+    {
+        $verifier = new TimestampVerifier([TestTsa::DIRECTORY.'/root.crt']);
+        $timestamp = static fn (string $token): Timestamp => new Timestamp(Timestamp::RFC3161, 'test', base64_encode($token));
+
+        // the attribute names the signer: by SHA-256 (version 2, algorithm by default or given), or by SHA-1 (version 1)
+        foreach ([null, 'sha256', 'sha384', 'sha512', 'sha1'] as $algorithm) {
+            $this->assertSame(TimestampStatus::Valid, $verifier->verify($timestamp(TestTsa::signedToken($this->hash, essAlgorithm: $algorithm)), $this->hash), (string) $algorithm);
+        }
+
+        // another certificate, no attribute, or an algorithm that is not known: the signer is not the one named
+        $this->assertSame(TimestampStatus::Untrusted, $verifier->verify($timestamp(TestTsa::signedToken($this->hash, essCertificate: 'plain')), $this->hash));
+        $this->assertSame(TimestampStatus::Untrusted, $verifier->verify($timestamp(TestTsa::signedToken($this->hash, essCertificate: 'plain', essAlgorithm: 'sha1')), $this->hash));
+        $this->assertSame(TimestampStatus::Untrusted, $verifier->verify($timestamp(TestTsa::signedToken($this->hash, ess: false)), $this->hash));
+        $this->assertSame(TimestampStatus::Untrusted, $verifier->verify($timestamp(TestTsa::signedToken($this->hash, essAlgorithm: '1.2.3.4')), $this->hash));
+    }
+
+    public function testATimeStampingUsageThatIsNotCriticalIsUntrusted(): void
+    {
+        $verifier = new TimestampVerifier([TestTsa::DIRECTORY.'/root.crt']);
+        $timestamp = new Timestamp(Timestamp::RFC3161, 'test', base64_encode(TestTsa::signedToken($this->hash, 'lax-tsa')));
+
+        // RFC 3161 § 2.3: the extended key usage of the authority must be critical, time stamping its only usage
+        $this->assertSame(TimestampStatus::Untrusted, $verifier->verify($timestamp, $this->hash));
+    }
 }

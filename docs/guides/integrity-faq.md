@@ -26,7 +26,9 @@ rewrite made before it goes unnoticed. The sooner you seal, the shorter that win
 ### Can I adopt the old entries after the first seal?
 
 No: the seals and the `prune` checkpoints name entries by their hash, which adoption would change. The old entries
-then stay out of the chain, reported as a notice. Adopt right after enabling integrity, or with `--seal`.
+then stay out of the chain, reported as a notice. Adopt right after enabling integrity, or with `--seal`: until the
+first seal, someone who can write the database can rewrite the adopted entries with their hashes recomputed, as any
+entry of the chain.
 
 ### What if the adoption is interrupted?
 
@@ -93,7 +95,9 @@ Any RFC 3161 authority protects against your own application: FreeTSA, or the fr
 When the date must have legal weight in the EU, use a **qualified** authority (eIDAS, article 41: its date is presumed
 accurate), listed on the [EU Trust List](https://eidas.ec.europa.eu/efda/tl-browser/); qualified authorities are paid
 services. Two authorities keep the checkpoints provable when the certificate of one expires: its tokens are then the
-`superseded_timestamps` notice, not a violation.
+`superseded_timestamps` notice, not a violation. The chain of a token is checked at the date of the verification, not
+at the date of the token: an authority added before the certificate of the other expires timestamps the checkpoints
+sealed before it, at the next run.
 
 ### What happens when the timestamp authority is down?
 

@@ -29,6 +29,12 @@ extendedKeyUsage=critical,timeStamping'
 key tsa.key
 issue tsa 'auditor test TSA' root.crt "$work/root.key" tsa.key "$tsa_ext"
 
+# a certificate of the same root whose time-stamping usage is not critical (RFC 3161 § 2.3 requires it critical)
+key lax-tsa.key
+issue lax-tsa 'auditor test lax TSA' root.crt "$work/root.key" lax-tsa.key 'basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature
+extendedKeyUsage=timeStamping'
+
 # a certificate of the same root that is not a time-stamping one
 key plain.key
 issue plain 'auditor test plain' root.crt "$work/root.key" plain.key 'basicConstraints=critical,CA:FALSE
@@ -42,4 +48,4 @@ keyUsage=critical,keyCertSign,cRLSign'
 key chained-tsa.key
 issue chained-tsa 'auditor test chained TSA' intermediate.crt "$work/intermediate.key" chained-tsa.key "$tsa_ext"
 
-chmod 600 tsa.key plain.key chained-tsa.key
+chmod 600 tsa.key lax-tsa.key plain.key chained-tsa.key

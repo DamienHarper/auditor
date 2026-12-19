@@ -63,12 +63,12 @@ final readonly class NdjsonCheckpointLog implements CheckpointPublisherInterface
                 throw new \RuntimeException(\sprintf('The checkpoint log "%s" cannot be locked.', $this->path));
             }
 
-            // the end of a line that a failed write left (one that could not be taken back): the line of this
-            // checkpoint starts on a line of its own
+            // the end of a line that a failed write left (one that could not be taken back) makes the copy unreadable:
+            // refused, as its reading is, rather than appended to as if it were whole
             $stat = fstat($handle);
             $size = \is_array($stat) ? max(0, $stat['size']) : null;
             if ($size > 0 && "\n" !== self::lastByte($this->path)) {
-                $line = "\n".$line;
+                throw new \RuntimeException(\sprintf('The checkpoint log "%s" ends with an incomplete line (a write failed and could not be taken back): keep the file as evidence, and publish to a new one.', $this->path));
             }
 
             // every byte, or a failure: a short write (a full disk) must not pass for a published checkpoint, and the
@@ -84,12 +84,19 @@ final readonly class NdjsonCheckpointLog implements CheckpointPublisherInterface
                 }
             }
 
-            if (!fflush($handle)) {
+            // written to the storage, not only to the buffers of PHP and of the system: a write error of a network
+            // file system often shows only then (fsync() is for local files, a stream wrapper reports on flush)
+            if (!fflush($handle) || ('plainfile' === stream_get_meta_data($handle)['wrapper_type'] && !fsync($handle))) {
                 throw new \RuntimeException(\sprintf('The checkpoint log "%s" cannot be written.', $this->path));
             }
         } finally {
             flock($handle, LOCK_UN);
-            fclose($handle);
+            $closed = fclose($handle);
+        }
+
+        // or on close
+        if (!$closed) {
+            throw new \RuntimeException(\sprintf('The checkpoint log "%s" cannot be written.', $this->path));
         }
     }
 
