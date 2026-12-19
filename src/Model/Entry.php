@@ -364,7 +364,9 @@ final class Entry
             }
 
             // The FQCN of the audited entity and the audit root path are not columns of the audit tables: readers of
-            // several tables add them to the row.
+            // several tables add them to the row, from the table they read. They are no part of the entry, so not of
+            // its hash: a reader that selects every column of a table to which a column of one of these names was
+            // added must set them after it (EntryHasher covers the columns of the audit tables only).
             if ('entity' === $key) {
                 $entry->entity_class = \is_string($value) && '' !== $value ? $value : null;
 

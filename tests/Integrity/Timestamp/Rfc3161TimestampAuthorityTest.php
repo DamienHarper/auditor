@@ -123,6 +123,22 @@ final class Rfc3161TimestampAuthorityTest extends TestCase
         $this->authority(static fn (): ResponseInterface => new Response(200, [], Der::sequence(Der::sequence(Der::integer("\0")))))->timestamp(hash('sha256', 'checkpoint'));
     }
 
+    public function testATokenWhoseSignatureIsBrokenFails(): void
+    {
+        $authority = $this->authority(static function (RequestInterface $request): ResponseInterface {
+            $answer = TestTsa::respond((string) $request->getBody());
+            // the last byte belongs to the signature of the token
+            $answer[mb_strlen($answer, '8bit') - 1] = \chr(\ord($answer[mb_strlen($answer, '8bit') - 1]) ^ 0x01);
+
+            return new Response(200, [], $answer);
+        });
+
+        $this->expectException(TimestampException::class);
+        $this->expectExceptionMessage('answered with a token whose signature is invalid');
+
+        $authority->timestamp(hash('sha256', 'checkpoint'));
+    }
+
     public function testATokenOfAnotherRequestFails(): void
     {
         // a replayed answer: the token of another request, for another hash and nonce

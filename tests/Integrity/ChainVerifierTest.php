@@ -381,7 +381,7 @@ final class ChainVerifierTest extends TestCase
         $this->assertTrue($report->isValid());
         $this->assertSame(1, $report->timestampedCheckpoints);
         $this->assertInstanceOf(\DateTimeImmutable::class, $report->lastTimestamp);
-        $this->assertSame([ViolationKind::UnverifiedCheckpoints], self::noticeKinds($report));
+        $this->assertSame([ViolationKind::UnverifiedCheckpoints, ViolationKind::UntimestampedCheckpoints], self::noticeKinds($report));
 
         $this->assertFindings([[ViolationKind::InvalidTimestamp, null]], new ChainVerifier(timestampVerifier: new TimestampVerifier([TestTsa::DIRECTORY.'/root.crt']))->verify(self::TABLE, $entries, [$first, $copied]));
         $this->assertFindings([[ViolationKind::UntrustedTimestamp, null]], new ChainVerifier(timestampVerifier: new TimestampVerifier([TestTsa::DIRECTORY.'/other-root.crt']))->verify(self::TABLE, $entries, [$first, $second]));
@@ -392,7 +392,7 @@ final class ChainVerifierTest extends TestCase
         $report = new ChainVerifier(timestampVerifier: new TimestampVerifier([TestTsa::DIRECTORY.'/root.crt']))->verify(self::TABLE, $entries, [$both, $second]);
         $this->assertTrue($report->isValid());
         $this->assertSame(1, $report->timestampedCheckpoints);
-        $this->assertSame([ViolationKind::UnverifiedCheckpoints, ViolationKind::SupersededTimestamps], self::noticeKinds($report));
+        $this->assertSame([ViolationKind::UnverifiedCheckpoints, ViolationKind::SupersededTimestamps, ViolationKind::UntimestampedCheckpoints], self::noticeKinds($report));
         // alone, it fails the verification
         $alone = self::checkpoint(CheckpointKind::Seal, 1, $entries[0]['hash'], null)->withId(1)->withTimestamp($untrusted);
         $this->assertFindings([[ViolationKind::UntrustedTimestamp, null]], new ChainVerifier(timestampVerifier: new TimestampVerifier([TestTsa::DIRECTORY.'/root.crt']))->verify(self::TABLE, $entries, [$alone]));
@@ -404,7 +404,7 @@ final class ChainVerifierTest extends TestCase
             $report = $verifier->verify(self::TABLE, $entries, [$first, $second]);
             $this->assertTrue($report->isValid());
             $this->assertSame(0, $report->timestampedCheckpoints);
-            $this->assertSame([ViolationKind::UnverifiedCheckpoints, ViolationKind::UnverifiedTimestamps], self::noticeKinds($report));
+            $this->assertSame([ViolationKind::UnverifiedCheckpoints, ViolationKind::UntimestampedCheckpoints, ViolationKind::UnverifiedTimestamps], self::noticeKinds($report));
         }
 
         // the date of the latest token, whatever the order of the checkpoints; the timestamps of another table are not
@@ -427,6 +427,38 @@ final class ChainVerifierTest extends TestCase
         $report = new ChainVerifier(timestampVerifier: new TimestampVerifier([TestTsa::DIRECTORY.'/root.crt']))->verify(self::TABLE, $entries, [$first, $other]);
         $this->assertTrue($report->isValid());
         $this->assertSame([ViolationKind::UnverifiedCheckpoints, ViolationKind::UnverifiedTimestamps], self::noticeKinds($report));
+    }
+
+    public function testTheCheckpointsAfterTheFirstTimestampedOneAreExpectedToBeTimestamped(): void
+    {
+        $entries = self::chain(3);
+        $first = self::checkpoint(CheckpointKind::Seal, 1, $entries[0]['hash'], null)->withId(1);
+        $second = self::checkpoint(CheckpointKind::Seal, 2, $entries[1]['hash'], $first->hash())->withId(2);
+        $stamped = $second->withTimestamp(new Timestamp('opentimestamps', 'calendar', 'AAAA'));
+        $third = new Checkpoint(self::TABLE, CheckpointKind::Seal, 3, $entries[2]['hash'], $stamped->hash(), new \DateTimeImmutable('2026-12-18 09:30:00', new \DateTimeZone('Europe/Paris')), id: 3);
+        $ofAnotherTable = new Checkpoint('comment_audit', CheckpointKind::Seal, 1, EntryHasher::GENESIS, null, new \DateTimeImmutable(), id: 9);
+
+        // timestamped from the second one: the first is not expected to be
+        $report = new ChainVerifier()->verify(self::TABLE, $entries, [$first, $stamped, $ofAnotherTable]);
+        $this->assertSame([ViolationKind::UnverifiedCheckpoints, ViolationKind::UnverifiedTimestamps], self::noticeKinds($report));
+
+        $report = new ChainVerifier()->verify(self::TABLE, $entries, [$first, $stamped, $third]);
+        $this->assertSame([], array_map(static fn (Violation $violation): string => $violation->message, $report->getViolations()), 'A notice: the next seal timestamps it.');
+        $this->assertSame([ViolationKind::UnverifiedCheckpoints, ViolationKind::UntimestampedCheckpoints, ViolationKind::UnverifiedTimestamps], self::noticeKinds($report));
+        $this->assertSame('1 checkpoints written after the first timestamped one have no timestamp (the first, #3, on 2026-12-18 08:30:00 UTC): an authority failed (the next seal timestamps them), or they were signed again.', $report->getNotices()[1]->message);
+    }
+
+    public function testAnUnreadableTimestampIsInvalid(): void
+    {
+        $entries = self::chain(1);
+        $row = self::checkpoint(CheckpointKind::Seal, 1, $entries[0]['hash'], null)->withId(4)->toRow();
+        $checkpoint = Checkpoint::fromRow(['id' => 4, 'timestamps' => '[{"type":"opentimestamps","authority":"calendar","token":"AAAA"},{"type":"rfc3161"}]'] + $row);
+
+        foreach ([new ChainVerifier(), new ChainVerifier(timestampVerifier: new TimestampVerifier())] as $verifier) {
+            $report = $verifier->verify(self::TABLE, $entries, [$checkpoint]);
+            $this->assertSame([[ViolationKind::InvalidTimestamp, 4, 'A timestamp of checkpoint #4 cannot be read: the timestamps of the checkpoint were modified.']], array_map(static fn (Violation $violation): array => [$violation->kind, $violation->checkpointId, $violation->message], $report->getViolations()));
+            $this->assertStringStartsWith('1 timestamps were not verified', $report->getNotices()[1]->message, 'The other timestamps are checked.');
+        }
     }
 
     public function testTheAnchoredCopyIsComparedWithTheCheckpoints(): void

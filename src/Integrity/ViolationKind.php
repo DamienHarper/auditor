@@ -117,10 +117,16 @@ enum ViolationKind: string
     case AdoptionInProgress = 'adoption_in_progress';
 
     /**
+     * Notice: checkpoints written after the first timestamped one have no timestamp: an authority failed (the next
+     * seal timestamps them), or they were signed again (with a stolen key) and lost their timestamps.
+     */
+    case UntimestampedCheckpoints = 'untimestamped_checkpoints';
+
+    /**
      * Whether this is a notice, which does not make the verification fail.
      */
     public function isNotice(): bool
     {
-        return \in_array($this, [self::UnverifiedCheckpoints, self::EntriesBeforeActivation, self::UnverifiedTimestamps, self::UnanchoredCheckpoints, self::SupersededTimestamps, self::AdoptionInProgress], true);
+        return \in_array($this, [self::UnverifiedCheckpoints, self::EntriesBeforeActivation, self::UnverifiedTimestamps, self::UnanchoredCheckpoints, self::SupersededTimestamps, self::AdoptionInProgress, self::UntimestampedCheckpoints], true);
     }
 }

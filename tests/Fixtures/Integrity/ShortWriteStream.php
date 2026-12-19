@@ -5,13 +5,17 @@ declare(strict_types=1);
 namespace DH\Auditor\Tests\Fixtures\Integrity;
 
 /**
- * A file that takes 10 bytes, then no more (a full disk).
+ * A file that takes 10 bytes, then no more (a full disk); it can be truncated, or refuse to be opened.
  */
 final class ShortWriteStream
 {
     public const string SCHEME = 'dhshortwrite';
 
     public static string $written = '';
+
+    public static bool $opens = true;
+
+    public static bool $truncates = true;
 
     /**
      * @var resource
@@ -22,7 +26,24 @@ final class ShortWriteStream
     {
         self::$written = '';
 
-        return true;
+        return self::$opens;
+    }
+
+    /**
+     * @return array<string, int>
+     */
+    public function url_stat(string $path, int $flags): array
+    {
+        return ['mode' => 0o100_644, 'size' => 0];
+    }
+
+    public function stream_truncate(int $size): bool
+    {
+        if (self::$truncates) {
+            self::$written = mb_substr(self::$written, 0, $size);
+        }
+
+        return self::$truncates;
     }
 
     public function stream_lock(int $operation): bool

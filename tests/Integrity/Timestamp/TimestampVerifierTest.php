@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace DH\Auditor\Tests\Integrity\Timestamp;
 
+use DH\Auditor\Exception\InvalidArgumentException;
 use DH\Auditor\Integrity\Timestamp\Timestamp;
 use DH\Auditor\Integrity\Timestamp\TimestampStatus;
 use DH\Auditor\Integrity\Timestamp\TimestampVerifier;
@@ -92,6 +93,27 @@ final class TimestampVerifierTest extends TestCase
         $this->assertSame(TimestampStatus::Valid, new TimestampVerifier($root, $intermediate)->verify($timestamp, $this->hash));
         // an untrusted certificate is not a root: the chain still needs a trusted one
         $this->assertSame(TimestampStatus::Untrusted, new TimestampVerifier([TestTsa::DIRECTORY.'/other-root.crt'], $intermediate)->verify($timestamp, $this->hash));
+    }
+
+    public function testAnUntrustedCertificateThatCannotBeReadIsAnError(): void
+    {
+        $timestamp = new Timestamp(Timestamp::RFC3161, 'test', base64_encode(TestTsa::token($this->hash, 'chained-tsa')));
+        $temporary = glob(sys_get_temp_dir().'/dh_tsr*') ?: [];
+
+        try {
+            new TimestampVerifier([TestTsa::DIRECTORY.'/root.crt'], [TestTsa::DIRECTORY.'/moved.crt'])->verify($timestamp, $this->hash);
+            $this->fail('A certificate file that cannot be read must be an error.');
+        } catch (InvalidArgumentException $invalidArgumentException) {
+            $this->assertSame(\sprintf('The untrusted certificate file "%s/moved.crt" of the timestamp verifier cannot be read.', TestTsa::DIRECTORY), $invalidArgumentException->getMessage());
+        }
+
+        $this->assertSame($temporary, glob(sys_get_temp_dir().'/dh_tsr*') ?: [], 'No temporary file is left.');
+
+        // a directory, not a file
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(\sprintf('The untrusted certificate file "%s" of the timestamp verifier cannot be read.', TestTsa::DIRECTORY));
+
+        new TimestampVerifier([TestTsa::DIRECTORY.'/root.crt'], [TestTsa::DIRECTORY])->verify($timestamp, $this->hash);
     }
 
     public function testTheCertificatesOfTheTokenBuildTheChain(): void

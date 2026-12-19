@@ -192,19 +192,26 @@ final readonly class Checkpoint
     }
 
     /**
-     * @return list<Timestamp>
+     * The timestamps of the column; one that cannot be read (a column that was changed) is kept as read, as an
+     * unreadable timestamp, which the verification reports.
      *
-     * @throws InvalidArgumentException when the column cannot be read
+     * @return list<Timestamp>
      */
     private static function timestamps(mixed $column): array
     {
         // the JSON column as read, or already decoded (a cast); null is no timestamp
         $timestamps = \is_string($column) ? json_decode($column, true) : $column ?? [];
         if (!\is_array($timestamps) || !array_is_list($timestamps)) {
-            throw new InvalidArgumentException('Unreadable integrity checkpoint timestamps.');
+            return [new Timestamp(Timestamp::UNREADABLE, '', \is_string($column) ? $column : (string) json_encode($column))];
         }
 
-        return array_map(static fn (mixed $timestamp): Timestamp => Timestamp::fromArray(\is_array($timestamp) ? $timestamp : []), $timestamps);
+        return array_map(static function (mixed $timestamp): Timestamp {
+            try {
+                return Timestamp::fromArray(\is_array($timestamp) ? $timestamp : []);
+            } catch (InvalidArgumentException) {
+                return new Timestamp(Timestamp::UNREADABLE, '', (string) json_encode($timestamp, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+            }
+        }, $timestamps);
     }
 
     private static function nullableInt(mixed $value): ?int

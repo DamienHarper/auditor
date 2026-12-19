@@ -94,7 +94,14 @@ final readonly class Rfc3161TimestampAuthority implements TimestampAuthorityInte
             throw new TimestampException(\sprintf('The timestamp authority %s answered with a token for another request.', $this->getName()));
         }
 
-        return new Timestamp(Timestamp::RFC3161, $this->getName(), base64_encode($token));
+        // a token whose signature is broken (on the way, or by the authority) would be kept as the timestamp of this
+        // authority, and the checkpoint never timestamped by it again: refused, so that the next run asks again
+        $timestamp = new Timestamp(Timestamp::RFC3161, $this->getName(), base64_encode($token));
+        if (\extension_loaded('openssl') && TimestampStatus::Invalid === new TimestampVerifier()->verify($timestamp, $hash)) {
+            throw new TimestampException(\sprintf('The timestamp authority %s answered with a token whose signature is invalid.', $this->getName()));
+        }
+
+        return $timestamp;
     }
 
     /**

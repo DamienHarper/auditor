@@ -81,7 +81,9 @@ anchored copies keep their value meanwhile. See [Keys](../concepts/integrity.md#
 
 A signature proves what the holder of the key stated, at the date of its clock. A timestamp authority proves that the
 checkpoint existed at a date, without trusting the application: a stolen key or a wrong clock cannot forge or backdate
-a timestamped checkpoint.
+a timestamped checkpoint. Checkpoints signed again with a stolen key have lost their timestamps: the verification
+reports them (`untimestamped_checkpoints`, a notice that an authority down also gives until the next run), so alert
+on it when it lasts.
 
 ### Which timestamp authority should I use?
 
@@ -162,8 +164,11 @@ your hosting. See [Compliance](../compliance.md).
      was deleted, or never published): the table was verified without it;
    - `invalid_signature`, `unknown_key`, `unsupported_algorithm`, `unsigned_checkpoint`: a checkpoint is not signed
      by a known key (or the verify keys are incomplete);
-   - `invalid_timestamp`, `untrusted_timestamp`: a timestamp does not match, or its certificate cannot be trusted (an
-     expired certificate gives the latter, unless another authority timestamped the checkpoint).
+   - `invalid_timestamp`, `untrusted_timestamp`: a timestamp does not match (or cannot be read), or its certificate
+     cannot be trusted (an expired certificate gives the latter, unless another authority timestamped the
+     checkpoint);
+   - `untimestamped_checkpoints` (a notice): checkpoints after the first timestamped one have none. Lasting past the
+     next seal, they may have been signed again.
 4. **Rule out the expected causes**: a restored backup, a missing verify key after a rotation, a manual fix or an
    erasure that was not recorded, integrity turned off then on again, an expired certificate of a timestamp authority.
    Each leaves a trace in your records; write it down.

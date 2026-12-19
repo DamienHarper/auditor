@@ -162,10 +162,12 @@ a newer version, or tampered with, and the verification fails until a version th
 
 A signed checkpoint proves what the holder of the signing key stated, at the date of the application clock. A
 timestamp authority (TSA) outside the application can prove that the checkpoint existed at a date: after that, neither
-a stolen key nor a wrong clock can forge or backdate it. The providers ask each configured authority for an RFC 3161
-timestamp token of each checkpoint, right after sealing (`audit:checkpoint`):
+a stolen key nor a wrong clock can forge or backdate it: a checkpoint signed again loses its timestamps, which the
+verification reports. The providers ask each configured authority for an RFC 3161 timestamp token of each checkpoint,
+right after sealing (`audit:checkpoint`):
 
-- the token covers the SHA-256 of the signed payload of the checkpoint (`Checkpoint::hash()`), with a nonce;
+- the token covers the SHA-256 of the signed payload of the checkpoint (`Checkpoint::hash()`), with a nonce; an answer
+  for another request, or whose signature is broken, is refused (the next run asks again);
 - it is stored in the `timestamps` column of the checkpoint, a JSON list of `{type, authority, token}`, **outside**
   the signed payload: a checkpoint can be timestamped later, by several authorities, without being signed again;
 - the authorities are called outside any database transaction; one that fails is reported and called again by the
@@ -177,7 +179,10 @@ timestamp token of each checkpoint, right after sealing (`audit:checkpoint`):
   `invalid_timestamp`; one whose chain cannot be verified (or whose certificate cannot be found) is
   `untrusted_timestamp`, unless another timestamp of the checkpoint is valid: then it is the `superseded_timestamps`
   notice; without trusted certificates (or `ext-openssl`), the tokens are reported as `unverified_timestamps`, a
-  notice.
+  notice. A `timestamps` column that cannot be read is `invalid_timestamp` too (the other checkpoints are verified);
+- once a checkpoint of a table is timestamped, the next ones are expected to be: those without timestamp are the
+  `untimestamped_checkpoints` notice, with the first of them. An authority that failed gives it until the next run;
+  checkpoints signed again with a stolen key give it for good: alert on it when it outlasts your seal schedule.
 
 Any RFC 3161 authority works: a free one (FreeTSA, the authorities of some certificate vendors) for a proof against
 the application itself, a **qualified** one (eIDAS, listed on the EU Trust List) when the date must have a legal
@@ -202,18 +207,21 @@ entries they sealed (with the signing key, rewrite everything). A copy of the ch
 where that person cannot write, finds it. `DH\Auditor\Integrity\Anchor\NdjsonCheckpointLog` appends each checkpoint,
 once committed, to a file (one JSON object per line, under an exclusive lock, never rewritten): put it on a write-once
 storage (a WORM volume, an S3 bucket with Object Lock), or commit it to a Git repository. Any other store implements
-`CheckpointPublisherInterface`.
+`CheckpointPublisherInterface`. Create the file once, empty, when you set the copy up (`touch`): a checkpoint is never
+appended to a file that does not exist, so that a copy that was deleted fails the next publication, instead of
+being started again.
 
 `audit:verify --anchor=<file>` compares the checkpoints of the database with the copy: each checkpoint of the copy
 must be in the database, unchanged (`anchor_mismatch` otherwise); the checkpoints of the database missing from the
 copy are reported as `unanchored_checkpoints`, a notice (not published yet, or the publisher failed). A write to the
-file that fails (a full disk) fails the publication; a line it left half written makes the copy unreadable: keep the
-file as evidence and publish to a new one.
+file that fails (a full disk) fails the publication, and the part written is taken back where the storage allows it;
+a line left half written (on an append-only storage) makes the copy unreadable: keep the file as evidence and publish
+to a new one.
 
 A checkpoint whose publication failed is appended to the file by the next scheduled seal of auditor-bundle and
 auditor-laravel (`NdjsonCheckpointLog::publishMissing()`), never to a file that does not exist: a copy that was
-deleted is not written again from the database, whose checkpoints may have been deleted too (to anchor the
-checkpoints of tables sealed before the copy was configured, create the file empty: the next seal appends them). A
+deleted is not written again from the database, whose checkpoints may have been deleted too (the checkpoints of
+tables sealed before the copy was set up are appended by the next seal, once the file is created). A
 verification against a copy that does not exist yet passes for the tables without checkpoint, and reports
 `anchor_unavailable` for the others; one against a copy that cannot be read still verifies the tables, without the
 copy, and reports `anchor_unavailable` for each of them. Both fail the verification.

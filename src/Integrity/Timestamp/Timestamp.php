@@ -21,6 +21,12 @@ final readonly class Timestamp
     public const string RFC3161 = 'rfc3161';
 
     /**
+     * A timestamp of the stored checkpoint that cannot be read (the column was changed): its token is the JSON as it
+     * was read, and the verification reports it as invalid.
+     */
+    public const string UNREADABLE = 'unreadable';
+
+    /**
      * @param string $type      kind of proof (self::RFC3161)
      * @param string $authority name of the authority that gave it (its URL by default)
      * @param string $token     the proof, base64 encoded

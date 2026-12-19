@@ -46,6 +46,8 @@ final readonly class TimestampVerifier
 
     /**
      * @param string $hash the hexadecimal SHA-256 that was timestamped (Checkpoint::hash())
+     *
+     * @throws InvalidArgumentException when an untrusted certificate file cannot be read
      */
     public function verify(Timestamp $timestamp, string $hash): TimestampStatus
     {
@@ -58,14 +60,14 @@ final readonly class TimestampVerifier
             return TimestampStatus::Invalid;
         }
 
+        // the certificates the token carries (the signer, often its chain), then the configured ones: to find the
+        // signer of a token that does not carry it, and to build the chain up to a trusted root
+        $untrusted = $this->untrustedBundle($token);
         $directory = sys_get_temp_dir();
         $input = tempnam($directory, 'dh_tsr');
         $signer = tempnam($directory, 'dh_tsr');
         $content = tempnam($directory, 'dh_tsr');
         \assert(\is_string($input) && \is_string($signer) && \is_string($content));
-        // the certificates the token carries (the signer, often its chain), then the configured ones: to find the
-        // signer of a token that does not carry it, and to build the chain up to a trusted root
-        $untrusted = $this->untrustedBundle($token);
 
         try {
             file_put_contents($input, $token->der);
@@ -148,7 +150,12 @@ final readonly class TimestampVerifier
     {
         $pems = array_map(static fn (string $der): string => "-----BEGIN CERTIFICATE-----\n".chunk_split(base64_encode($der), 64, "\n")."-----END CERTIFICATE-----\n", $token->certificates);
         foreach ($this->untrustedCertificates as $file) {
-            $pems[] = (string) file_get_contents($file);
+            $pem = is_file($file) ? @file_get_contents($file) : false;
+            if (false === $pem) {
+                throw new InvalidArgumentException(\sprintf('The untrusted certificate file "%s" of the timestamp verifier cannot be read.', $file));
+            }
+
+            $pems[] = $pem;
         }
 
         if ([] === $pems) {

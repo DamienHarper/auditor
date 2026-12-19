@@ -13,6 +13,10 @@ use DH\Auditor\Tests\Integrity\Anchor\NdjsonCheckpointLogTest;
  * appended under an exclusive lock and never rewritten: the file can live on a write-once storage (a WORM volume, an
  * S3 bucket with Object Lock mounted as a file system) or be committed to a Git repository.
  *
+ * The file is created once, empty, by the person who sets the copy up: a checkpoint is never appended to a file
+ * that does not exist, so that a copy that was deleted is noticed (the publication fails, the verification reports
+ * the table) instead of being written again from the database, whose checkpoints may have been deleted too.
+ *
  * `audit:verify --anchor=<file>` compares the checkpoints of the database with this copy.
  *
  * @see NdjsonCheckpointLogTest
@@ -22,13 +26,18 @@ final readonly class NdjsonCheckpointLog implements CheckpointPublisherInterface
     public function __construct(private string $path) {}
 
     /**
-     * @throws \RuntimeException when the file cannot be written
+     * @throws \RuntimeException when the file does not exist or cannot be written
      * @throws \JsonException
      */
     public function publish(Checkpoint $checkpoint): void
     {
         $line = json_encode(['id' => $checkpoint->id, ...$checkpoint->toRow()], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)."\n";
 
+        if (!$this->exists()) {
+            throw new \RuntimeException(\sprintf('The checkpoint log "%s" does not exist: create it empty once, when the copy is set up (a copy that was deleted is not written again from the database).', $this->path));
+        }
+
+        // appended to (an append-only file accepts nothing else)
         $handle = @fopen($this->path, 'a');
         if (false === $handle) {
             throw new \RuntimeException(\sprintf('The checkpoint log "%s" cannot be opened for writing.', $this->path));
@@ -39,16 +48,23 @@ final readonly class NdjsonCheckpointLog implements CheckpointPublisherInterface
                 throw new \RuntimeException(\sprintf('The checkpoint log "%s" cannot be locked.', $this->path));
             }
 
-            // the end of a line that a failed write left: the line of this checkpoint starts on a line of its own
+            // the end of a line that a failed write left (one that could not be taken back): the line of this
+            // checkpoint starts on a line of its own
             $stat = fstat($handle);
-            if (\is_array($stat) && $stat['size'] > 0 && "\n" !== self::lastByte($this->path)) {
+            $size = \is_array($stat) ? max(0, $stat['size']) : null;
+            if ($size > 0 && "\n" !== self::lastByte($this->path)) {
                 $line = "\n".$line;
             }
 
-            // every byte, or a failure: a short write (a full disk) must not pass for a published checkpoint
+            // every byte, or a failure: a short write (a full disk) must not pass for a published checkpoint, and the
+            // part written is taken back where the storage allows it, so that the file stays readable
             for ($written = 0, $length = mb_strlen($line, '8bit'); $written < $length; $written += $bytes) {
                 $bytes = fwrite($handle, mb_substr($line, $written, null, '8bit'));
                 if (false === $bytes || 0 === $bytes) {
+                    if (null !== $size && $written > 0) {
+                        @ftruncate($handle, $size);
+                    }
+
                     throw new \RuntimeException(\sprintf('The checkpoint log "%s" cannot be written.', $this->path));
                 }
             }
@@ -112,7 +128,7 @@ final readonly class NdjsonCheckpointLog implements CheckpointPublisherInterface
     }
 
     /**
-     * Whether the file exists: the first checkpoint published creates it.
+     * Whether the file exists: it is created once, empty, when the copy is set up.
      */
     public function exists(): bool
     {

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace DH\Auditor\Integrity;
 
 use DH\Auditor\Exception\InvalidArgumentException;
+use DH\Auditor\Integrity\Timestamp\Timestamp;
 use DH\Auditor\Integrity\Timestamp\TimestampStatus;
 use DH\Auditor\Integrity\Timestamp\TimestampVerifier;
 use DH\Auditor\Tests\Integrity\ChainVerifierTest;
@@ -222,20 +223,42 @@ final readonly class ChainVerifier
     {
         $unverified = 0;
         $superseded = 0;
+        // once a checkpoint is timestamped, the next ones are expected to be: a checkpoint re-signed with a stolen key
+        // has lost its timestamps
+        $timestamping = false;
+        $untimestamped = [];
         foreach ($checkpoints as $checkpoint) {
-            if ([] === $checkpoint->timestamps || mb_strtolower($checkpoint->auditTable) !== mb_strtolower($auditTable)) {
+            if (mb_strtolower($checkpoint->auditTable) !== mb_strtolower($auditTable)) {
                 continue;
             }
 
+            if ([] === $checkpoint->timestamps) {
+                if ($timestamping) {
+                    $untimestamped[] = $checkpoint;
+                }
+
+                continue;
+            }
+
+            $timestamping = true;
+            $timestamps = [];
+            foreach ($checkpoint->timestamps as $timestamp) {
+                if (Timestamp::UNREADABLE === $timestamp->type) {
+                    $report->add(new Violation(ViolationKind::InvalidTimestamp, \sprintf('A timestamp of checkpoint #%s cannot be read: the timestamps of the checkpoint were modified.', $checkpoint->id ?? '?'), checkpointId: $checkpoint->id));
+                } else {
+                    $timestamps[] = $timestamp;
+                }
+            }
+
             if (!$this->timestampVerifier instanceof TimestampVerifier) {
-                $unverified += \count($checkpoint->timestamps);
+                $unverified += \count($timestamps);
 
                 continue;
             }
 
             $valid = false;
             $untrusted = [];
-            foreach ($checkpoint->timestamps as $timestamp) {
+            foreach ($timestamps as $timestamp) {
                 $violation = match ($this->timestampVerifier->verify($timestamp, $checkpoint->hash())) {
                     TimestampStatus::Valid => null,
                     TimestampStatus::Invalid => new Violation(ViolationKind::InvalidTimestamp, \sprintf('The timestamp of checkpoint #%s by %s is invalid: the timestamp or the checkpoint was modified.', $checkpoint->id ?? '?', $timestamp->authority), checkpointId: $checkpoint->id),
@@ -273,6 +296,10 @@ final readonly class ChainVerifier
 
         if ($superseded > 0) {
             $report->add(new Violation(ViolationKind::SupersededTimestamps, \sprintf('%d timestamps are not signed by a trusted certificate (expired, most of the time), on checkpoints that another timestamp proves.', $superseded)));
+        }
+
+        if ([] !== $untimestamped) {
+            $report->add(new Violation(ViolationKind::UntimestampedCheckpoints, \sprintf('%d checkpoints written after the first timestamped one have no timestamp (the first, #%s, on %s UTC): an authority failed (the next seal timestamps them), or they were signed again.', \count($untimestamped), $untimestamped[0]->id ?? '?', $untimestamped[0]->createdAt->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s'))));
         }
 
         if ($unverified > 0) {

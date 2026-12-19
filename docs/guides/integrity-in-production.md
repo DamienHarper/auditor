@@ -94,7 +94,8 @@ that cannot be sealed is reported, and the command exits with a non-zero code: a
 
 A signature proves what the holder of the key stated, at the date of its clock. An RFC 3161 timestamp authority (TSA)
 proves that each checkpoint existed at a date, independently of the application: neither a stolen key nor a wrong
-clock can forge or backdate a timestamped checkpoint.
+clock can forge or backdate a timestamped checkpoint (checkpoints signed again lose their timestamps: alert on the
+`untimestamped_checkpoints` notice when it outlasts your seal schedule).
 
 - For a proof against your own application, any RFC 3161 authority works (FreeTSA, the authorities of certificate
   vendors).
@@ -118,9 +119,10 @@ it:
 bin/console audit:verify --anchor=/mnt/worm/audit-checkpoints.ndjson
 ```
 
-The first checkpoint published creates the file. On tables sealed before the copy was configured, create it empty
-(`touch`): the next scheduled seal appends their checkpoints, and the verification fails with `anchor_unavailable`
-until it exists.
+Create the file once, empty (`touch`), when you set the copy up: a checkpoint is never appended to a file that does
+not exist, so that a copy that was deleted fails the next publication instead of being started again. The next
+scheduled seal appends the checkpoints of the tables sealed before; until the file exists, the verification reports
+`anchor_unavailable` for them.
 
 The copy holds checkpoints, not entries. To keep the entries themselves outside the application (a SIEM, a log
 collector), listen to `LifecycleEvent` or run `audit:export` on a schedule. See

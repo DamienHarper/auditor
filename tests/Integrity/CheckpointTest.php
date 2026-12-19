@@ -80,34 +80,39 @@ final class CheckpointTest extends TestCase
         $this->assertSame($timestamped->timestampsColumn(), Checkpoint::fromRow(['timestamps' => [['type' => 'rfc3161', 'authority' => 'https://tsa.example', 'token' => 'dG9rZW4=']]] + $timestamped->toRow())->timestampsColumn());
     }
 
-    #[DataProvider('provideUnreadableTimestampsAreRefusedCases')]
-    public function testUnreadableTimestampsAreRefused(string $column): void
+    /**
+     * @param list<string> $tokens
+     */
+    #[DataProvider('provideUnreadableTimestampsAreKeptAsReadCases')]
+    public function testUnreadableTimestampsAreKeptAsRead(mixed $column, array $tokens): void
     {
         $row = new Checkpoint('post_audit', CheckpointKind::Seal, 1, EntryHasher::GENESIS, null, new \DateTimeImmutable())->toRow();
 
-        $this->expectException(InvalidArgumentException::class);
+        $timestamps = Checkpoint::fromRow(['timestamps' => $column] + $row)->timestamps;
 
-        Checkpoint::fromRow(['timestamps' => $column] + $row);
+        $this->assertSame(array_map(static fn (string $token): array => ['type' => Timestamp::UNREADABLE, 'authority' => '', 'token' => $token], $tokens), array_values(array_filter(array_map(static fn (Timestamp $timestamp): array => $timestamp->toArray(), $timestamps), static fn (array $timestamp): bool => Timestamp::UNREADABLE === $timestamp['type'])));
     }
 
     /**
-     * @return iterable<string, array{string}>
+     * @return iterable<string, array{mixed, list<string>}>
      */
-    public static function provideUnreadableTimestampsAreRefusedCases(): iterable
+    public static function provideUnreadableTimestampsAreKeptAsReadCases(): iterable
     {
-        yield 'no type' => ['[{"authority":"https://tsa.example","token":"dG9rZW4="}]'];
+        yield 'no type' => ['[{"authority":"https://tsa.example","token":"dG9rZW4="}]', ['{"authority":"https://tsa.example","token":"dG9rZW4="}']];
 
-        yield 'no authority' => ['[{"type":"rfc3161","token":"dG9rZW4="}]'];
+        yield 'no authority' => ['[{"type":"rfc3161","token":"dG9rZW4="}]', ['{"type":"rfc3161","token":"dG9rZW4="}']];
 
-        yield 'no token' => ['[{"type":"rfc3161","authority":"https://tsa.example"}]'];
+        yield 'no token, after one that is read (kept too)' => ['[{"type":"rfc3161","authority":"a","token":"dG9rZW4="},{"type":"rfc3161","authority":"https://tsa.example"}]', ['{"type":"rfc3161","authority":"https://tsa.example"}']];
 
-        yield 'not an object' => ['["rfc3161"]'];
+        yield 'not an object' => ['["rfc3161"]', ['"rfc3161"']];
 
-        yield 'not a list' => ['{"tsa":{"type":"rfc3161","authority":"https://tsa.example","token":"dG9rZW4="}}'];
+        yield 'not a list' => ['{"tsa":{"type":"rfc3161"}}', ['{"tsa":{"type":"rfc3161"}}']];
 
-        yield 'not an array' => ['"rfc3161"'];
+        yield 'not an array' => ['"rfc3161"', ['"rfc3161"']];
 
-        yield 'not JSON' => ['[{'];
+        yield 'not JSON' => ['[{', ['[{']];
+
+        yield 'decoded, not an array' => [42, ['42']];
     }
 
     public function testANullEntryAndAFirstCheckpointAreRead(): void

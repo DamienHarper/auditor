@@ -12,6 +12,7 @@ use DH\Auditor\Integrity\EntryHasher;
 use DH\Auditor\Integrity\Timestamp\Timestamp;
 use DH\Auditor\Tests\Fixtures\Integrity\ShortWriteStream;
 use PHPUnit\Framework\Attributes\Small;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -34,6 +35,7 @@ final class NdjsonCheckpointLogTest extends TestCase
 
     public function testCheckpointsAreAppendedAndReadBack(): void
     {
+        touch($this->path);
         $log = new NdjsonCheckpointLog($this->path);
         $first = new Checkpoint('post_audit', CheckpointKind::Seal, 3, str_repeat('a', 64), null, new \DateTimeImmutable('2026-12-17 21:00:00'), keyId: 'abcdef0123456789', signature: 'c2lnbmF0dXJl', id: 1, algorithm: 'ed25519');
         $second = new Checkpoint('comment_audit', CheckpointKind::Prune, null, EntryHasher::GENESIS, null, new \DateTimeImmutable('2026-12-18 08:00:00'), ['deleted' => 4], id: 2, timestamps: [new Timestamp(Timestamp::RFC3161, 'tsa', 'dG9rZW4=')]);
@@ -81,9 +83,10 @@ final class NdjsonCheckpointLogTest extends TestCase
         }
 
         $this->assertFalse($log->exists());
+        touch($this->path);
+        $this->assertTrue($log->exists());
         $log->publish($first);
         $log->publish($third);
-        $this->assertTrue($log->exists());
 
         $this->assertSame([$second, $other], $log->publishMissing([$first, $second, $third, $other, $second]));
         $this->assertSame([], $log->publishMissing([$first, $second, $third]));
@@ -129,26 +132,50 @@ final class NdjsonCheckpointLogTest extends TestCase
         $this->assertStringStartsWith('{"id":2,', $lines[1]);
     }
 
-    public function testAShortWriteFails(): void
+    #[TestWith([true, 0])]
+    #[TestWith([false, 10])]
+    public function testAShortWriteFailsAndIsTakenBack(bool $truncates, int $left): void
     {
         stream_wrapper_register(ShortWriteStream::SCHEME, ShortWriteStream::class);
+        ShortWriteStream::$truncates = $truncates;
 
         try {
-            $this->expectException(\RuntimeException::class);
-            $this->expectExceptionMessage('cannot be written');
-
             new NdjsonCheckpointLog(ShortWriteStream::SCHEME.'://log')->publish(new Checkpoint('post_audit', CheckpointKind::Seal, 1, EntryHasher::GENESIS, null, new \DateTimeImmutable()));
+            $this->fail('A short write must fail.');
+        } catch (\RuntimeException $runtimeException) {
+            $this->assertSame(\sprintf('The checkpoint log "%s://log" cannot be written.', ShortWriteStream::SCHEME), $runtimeException->getMessage());
+            $this->assertSame($left, mb_strlen(ShortWriteStream::$written), 'The part written is taken back where the storage allows it.');
         } finally {
-            $this->assertSame(10, mb_strlen(ShortWriteStream::$written), 'The first bytes were written.');
+            ShortWriteStream::$truncates = true;
             stream_wrapper_unregister(ShortWriteStream::SCHEME);
         }
     }
 
-    public function testAFileThatCannotBeWrittenFails(): void
+    public function testAMissingFileIsNeverCreated(): void
     {
-        $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('cannot be opened for writing');
+        try {
+            new NdjsonCheckpointLog($this->path)->publish(new Checkpoint('post_audit', CheckpointKind::Seal, 1, EntryHasher::GENESIS, null, new \DateTimeImmutable()));
+            $this->fail('A checkpoint must not be appended to a file that does not exist.');
+        } catch (\RuntimeException $runtimeException) {
+            $this->assertStringContainsString('does not exist: create it empty once', $runtimeException->getMessage());
+        }
 
-        new NdjsonCheckpointLog(sys_get_temp_dir().'/missing-directory-'.bin2hex(random_bytes(4)).'/log.ndjson')->publish(new Checkpoint('post_audit', CheckpointKind::Seal, 1, EntryHasher::GENESIS, null, new \DateTimeImmutable()));
+        $this->assertFileDoesNotExist($this->path);
+    }
+
+    public function testAFileThatCannotBeOpenedFails(): void
+    {
+        stream_wrapper_register(ShortWriteStream::SCHEME, ShortWriteStream::class);
+        ShortWriteStream::$opens = false;
+
+        try {
+            $this->expectException(\RuntimeException::class);
+            $this->expectExceptionMessage('cannot be opened for writing');
+
+            new NdjsonCheckpointLog(ShortWriteStream::SCHEME.'://log')->publish(new Checkpoint('post_audit', CheckpointKind::Seal, 1, EntryHasher::GENESIS, null, new \DateTimeImmutable()));
+        } finally {
+            ShortWriteStream::$opens = true;
+            stream_wrapper_unregister(ShortWriteStream::SCHEME);
+        }
     }
 }
