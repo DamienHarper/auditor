@@ -364,6 +364,18 @@ final class ChainVerifierTest extends TestCase
         $this->assertSame(4, $report->entries);
         $this->assertFindings([[ViolationKind::UnchainedEntry, 3]], new ChainVerifier()->verify(self::TABLE, $entries, head: $since[1]['hash']));
 
+        // the adoption chains entry 3 while the entries are read: read after its predecessor was read unchained
+        $chained = self::chain(3);
+        $entries = [$chained[0], ['id' => 2, 'hash' => null, 'previous_hash' => null] + EntryHasherTest::row(), $chained[2], ...$since];
+        $report = new ChainVerifier()->verify(self::TABLE, $entries, head: $since[1]['hash'], adoption: 3);
+        $this->assertTrue($report->isValid(), (string) json_encode($report->toArray()));
+        $this->assertSame(2, $report->entriesBeforeActivation);
+        $this->assertSame(3, $report->entries);
+        $this->assertFindings([[ViolationKind::UnchainedEntry, 2], [ViolationKind::BrokenLink, 4]], new ChainVerifier()->verify(self::TABLE, $entries, head: $since[1]['hash']));
+        $this->assertFindings([[ViolationKind::UnchainedEntry, 4]], new ChainVerifier()->verify(self::TABLE, [$chained[0], ['id' => 2, 'hash' => null, 'previous_hash' => null] + EntryHasherTest::row(), $chained[2], ['id' => 4, 'hash' => null, 'previous_hash' => null] + EntryHasherTest::row(), ...$since], adoption: 3), 'An entry after the old ones is not old.');
+
+        $this->assertFindings([[ViolationKind::UnchainedEntry, 2]], new ChainVerifier()->verify(self::TABLE, [$chained[0], ['hash' => null] + $chained[1], $chained[2], ...$since], adoption: 3), 'An old entry is unchained when both its hashes are empty.');
+
         // every old entry chained, not linked yet
         $entries = [...self::chain(3), ...$since];
         $report = new ChainVerifier()->verify(self::TABLE, $entries, head: $since[1]['hash'], adoption: 3);

@@ -256,8 +256,10 @@ chain from its first entry:
 - the entries chained since the activation are checked first: a broken chain is refused, not laundered;
 - the adoption is recorded with the head of the table (the last old entry) before anything is chained: until it is
   finished, no checkpoint can be written, and a verification checks the old entries chained so far as a chain from the
-  genesis, counts the others as written before the activation, and the chain since the activation as starting again
-  from the genesis, with the `adoption_in_progress` notice. A table with checkpoints has no adoption in progress: its
+  genesis, counts the others as written before the activation (all those from the first one it reads unchained: the
+  adoption may chain more while they are read), and the chain since the activation as starting again from the genesis,
+  with the `adoption_in_progress` notice. A verification during which an adoption starts, finishes or is abandoned is
+  run again by the providers, from the start. A table with checkpoints has no adoption in progress: its
   chain is verified as a whole;
 - the old entries are chained by batches, one transaction each, while the application keeps writing; an interrupted
   run goes on where it stopped, once it has checked the old entries chained so far. The entries chained since the activation are then checked again and linked with the

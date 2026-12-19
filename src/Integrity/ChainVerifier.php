@@ -57,6 +57,9 @@ final readonly class ChainVerifier
         // until the adoption links it after them. A table with checkpoints has no adoption in progress
         $adoption = [] === $checkpoints ? $adoption : null;
         $restart = null !== $adoption;
+        // the adoption may chain more old entries while they are read: from the first one read unchained, the old
+        // entries are counted as written before the activation, chained or not (they follow entries read unchained)
+        $unchainedOld = false;
 
         // a checkpoint only names chained entries: an entry from the first one it names on cannot be unchained
         [$prunes, $redactions, $seals, $firstCheckpointedId] = $this->checkCheckpoints($report, $auditTable, $checkpoints);
@@ -79,7 +82,8 @@ final readonly class ChainVerifier
             $previous = \is_string($entry['previous_hash'] ?? null) ? mb_trim($entry['previous_hash']) : '';
 
             $old = null !== $adoption && null !== $id && $id <= $adoption;
-            if ('' === $hash && '' === $previous && ($old || !$started && (null === $id || null === $firstCheckpointedId || $id < $firstCheckpointedId))) {
+            $unchainedOld = $old && ($unchainedOld || '' === $hash && '' === $previous);
+            if ($unchainedOld || '' === $hash && '' === $previous && !$started && (null === $id || null === $firstCheckpointedId || $id < $firstCheckpointedId)) {
                 ++$report->entriesBeforeActivation;
 
                 continue;
