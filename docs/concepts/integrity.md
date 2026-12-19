@@ -177,6 +177,10 @@ right after sealing (`audit:checkpoint`):
   the signed payload: a checkpoint can be timestamped later, by several authorities, without being signed again;
 - the authorities are called outside any database transaction; one that fails is reported and called again by the
   next run, for every checkpoint it has not timestamped yet (the `prune` checkpoints of the retention included);
+- only the checkpoints that verify are timestamped: each must follow the checkpoint before it and, when verify keys
+  are set, carry a valid signature (`ChainVerifier::timestampable()`). The others are reported (run `audit:verify`): a
+  timestamp would date a checkpoint modified since it was written. A timestamp is stored only while the checkpoint is
+  the one that was timestamped;
 - `audit:verify` checks each token: its CMS signature, the certificate chain up to the trusted root certificates (built
   with the certificates the token carries, then the untrusted certificates configured: intermediate certificates, or
   the certificate of an authority that does not send it), the time-stamping usage of the certificate and the message
@@ -245,10 +249,12 @@ chain from its first entry:
 - it is refused once the table has a checkpoint: the hashes it changes would no longer match;
 - the entries chained since the activation are checked first: a broken chain is refused, not laundered;
 - the adoption is recorded with the head of the table (the last old entry) before anything is chained: until it is
-  finished, no checkpoint can be written, and a verification fails (`unchained_entry`) with the
-  `adoption_in_progress` notice;
+  finished, no checkpoint can be written, and a verification checks the old entries chained so far as a chain from the
+  genesis, counts the others as written before the activation, and the chain since the activation as starting again
+  from the genesis, with the `adoption_in_progress` notice. A table with checkpoints has no adoption in progress: its
+  chain is verified as a whole;
 - the old entries are chained by batches, one transaction each, while the application keeps writing; an interrupted
-  run goes on where it stopped. The entries chained since the activation are then checked again and linked with the
+  run goes on where it stopped, once it has checked the old entries chained so far. The entries chained since the activation are then checked again and linked with the
   head of the table locked, and the adoption is cleared. An adoption that cannot finish is abandoned: the old entries
   it chained are unchained again;
 - entries in a legacy format that a provider would still convert are refused: convert them first.

@@ -118,7 +118,8 @@ enum ViolationKind: string
 
     /**
      * Notice: the old entries of the table are being adopted (audit:integrity:adopt): those not chained yet are
-     * reported as unchained entries until the adoption is finished.
+     * counted as written before the activation, and the chain since the activation starts from the genesis, until the
+     * adoption is finished.
      */
     case AdoptionInProgress = 'adoption_in_progress';
 

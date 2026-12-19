@@ -32,9 +32,10 @@ then stay out of the chain, reported as a notice. Adopt right after enabling int
 
 Run the command again: it goes on where it stopped, with the old entries the first run recorded. Meanwhile, no
 checkpoint can be written (seals, prunes and redactions are refused: they would name hashes that the adoption is
-changing), and `audit:verify` fails on the old entries not chained yet (`unchained_entry`) with the
-`adoption_in_progress` notice, which tells this state from a tampering. When it cannot finish (the chain was changed
-meanwhile, the database refuses a write), abandon it (`audit:integrity:adopt --abandon`): the old entries it chained
+changing), and `audit:verify` reports the old entries not chained yet as written before integrity was enabled, with
+the `adoption_in_progress` notice: the old entries chained so far and the entries chained since the activation are
+verified, each as a chain from the genesis. The run that goes on checks the old entries chained so far first. When it
+cannot finish (the chain was changed meanwhile, the database refuses a write), abandon it (`audit:integrity:adopt --abandon`): the old entries it chained
 are out of the chain again, as before the adoption.
 
 ### Which tables should I chain?

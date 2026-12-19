@@ -47,10 +47,16 @@ final readonly class ChainVerifier
      * @param null|string                    $head        hash held by the chain head of the table, read before the entries, null not to check it
      * @param null|Checkpoint                $from        seal from which to verify: the entries given follow it
      * @param null|list<Checkpoint>          $anchored    the checkpoints of the copy kept outside the database (of every table), null when there is none
+     * @param null|int                       $adoption    the last old entry of an adoption in progress, null when there is none (ignored once the table has checkpoints, which an adoption refuses)
      */
-    public function verify(string $auditTable, iterable $entries, array $checkpoints = [], ?string $head = null, ?Checkpoint $from = null, ?array $anchored = null): IntegrityReport
+    public function verify(string $auditTable, iterable $entries, array $checkpoints = [], ?string $head = null, ?Checkpoint $from = null, ?array $anchored = null, ?int $adoption = null): IntegrityReport
     {
         $report = new IntegrityReport($auditTable);
+        // while old entries are adopted, they are chained from the genesis in id order: those not chained yet are still
+        // written before the activation, and the chain started at the activation, after them, starts from the genesis
+        // until the adoption links it after them. A table with checkpoints has no adoption in progress
+        $adoption = [] === $checkpoints ? $adoption : null;
+        $restart = null !== $adoption;
 
         // a checkpoint only names chained entries: an entry from the first one it names on cannot be unchained
         [$prunes, $redactions, $seals, $firstCheckpointedId] = $this->checkCheckpoints($report, $auditTable, $checkpoints);
@@ -72,7 +78,8 @@ final readonly class ChainVerifier
             $hash = \is_string($entry['hash'] ?? null) ? mb_trim($entry['hash']) : '';
             $previous = \is_string($entry['previous_hash'] ?? null) ? mb_trim($entry['previous_hash']) : '';
 
-            if ('' === $hash && '' === $previous && !$started && (null === $id || null === $firstCheckpointedId || $id < $firstCheckpointedId)) {
+            $old = null !== $adoption && null !== $id && $id <= $adoption;
+            if ('' === $hash && '' === $previous && ($old || !$started && (null === $id || null === $firstCheckpointedId || $id < $firstCheckpointedId))) {
                 ++$report->entriesBeforeActivation;
 
                 continue;
@@ -84,6 +91,12 @@ final readonly class ChainVerifier
                 $expected = null;
 
                 continue;
+            }
+
+            if ($restart && !$old) {
+                // the first entry after the old ones: the start of the chain written since the activation, not linked yet
+                $restart = false;
+                $started = $started && EntryHasher::GENESIS !== $previous;
             }
 
             if (!$started) {
@@ -149,6 +162,39 @@ final readonly class ChainVerifier
         }
 
         return $report;
+    }
+
+    /**
+     * Of the checkpoints of an audit table, in the order they were written, those that can be timestamped, and why the
+     * others cannot: a timestamp would otherwise date a checkpoint modified since it was written. Each must belong to
+     * the table, follow the checkpoint before it, and carry a valid signature when verify keys are set.
+     *
+     * @param list<Checkpoint> $checkpoints
+     *
+     * @return array{list<Checkpoint>, list<string>} the checkpoints to timestamp, and a message for each of the others
+     */
+    public function timestampable(string $auditTable, array $checkpoints): array
+    {
+        $canVerify = $this->signer instanceof CheckpointSigner && $this->signer->canVerify();
+        $previousHash = null;
+        $timestampable = [];
+        $refused = [];
+        foreach ($checkpoints as $checkpoint) {
+            $reason = match (true) {
+                mb_strtolower($checkpoint->auditTable) !== mb_strtolower($auditTable) => \sprintf('it belongs to the audit table "%s"', $checkpoint->auditTable),
+                $checkpoint->previousHash !== $previousHash => 'it does not follow the checkpoint before it',
+                $canVerify && SignatureStatus::Valid !== $this->signer?->verify($checkpoint) => 'its signature does not verify',
+                default => null,
+            };
+            $previousHash = $checkpoint->hash();
+            if (null === $reason) {
+                $timestampable[] = $checkpoint;
+            } else {
+                $refused[] = \sprintf('Checkpoint #%s is not timestamped: %s. Run audit:verify.', $checkpoint->id ?? '?', $reason);
+            }
+        }
+
+        return [$timestampable, $refused];
     }
 
     /**

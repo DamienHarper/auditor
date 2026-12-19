@@ -353,6 +353,58 @@ final class ChainVerifierTest extends TestCase
         $this->assertFindings([[ViolationKind::InvalidSignature, null]], $verifier->verify(self::TABLE, $entries, [$first, $forged]));
     }
 
+    public function testAnAdoptionInProgressStartsTheChainAgainAfterTheOldEntries(): void
+    {
+        // entries 1 to 3 written before the activation, 1 and 2 chained by the adoption so far
+        $since = self::chain(2, 4);
+        $entries = [...self::chain(2), ['id' => 3, 'hash' => null, 'previous_hash' => null] + EntryHasherTest::row(), ...$since];
+        $report = new ChainVerifier()->verify(self::TABLE, $entries, head: $since[1]['hash'], adoption: 3);
+        $this->assertTrue($report->isValid());
+        $this->assertSame(1, $report->entriesBeforeActivation);
+        $this->assertSame(4, $report->entries);
+        $this->assertFindings([[ViolationKind::UnchainedEntry, 3]], new ChainVerifier()->verify(self::TABLE, $entries, head: $since[1]['hash']));
+
+        // every old entry chained, not linked yet
+        $entries = [...self::chain(3), ...$since];
+        $report = new ChainVerifier()->verify(self::TABLE, $entries, head: $since[1]['hash'], adoption: 3);
+        $this->assertTrue($report->isValid());
+        $this->assertSame(0, $report->entriesBeforeActivation);
+        $this->assertFindings([[ViolationKind::BrokenLink, 4]], new ChainVerifier()->verify(self::TABLE, $entries, head: $since[1]['hash']));
+        $this->assertFindings([[ViolationKind::BrokenLink, 4]], new ChainVerifier()->verify(self::TABLE, $entries, [self::checkpoint(CheckpointKind::Seal, 1, $entries[0]['hash'], null)], $since[1]['hash'], adoption: 3), 'A table with checkpoints has no adoption in progress.');
+
+        $this->assertTrue(new ChainVerifier()->verify(self::TABLE, self::chain(5), adoption: 3)->isValid(), 'Linked after the old entries.');
+
+        // the chain starts again once, at the first entry after the old ones
+        $this->assertFindings([[ViolationKind::BrokenLink, 3]], new ChainVerifier()->verify(self::TABLE, [...self::chain(2), ...self::chain(1, 3), ...$since], head: $since[1]['hash'], adoption: 3));
+        $this->assertFindings([[ViolationKind::BrokenLink, 5]], new ChainVerifier()->verify(self::TABLE, [...self::chain(3), ...self::chain(1, 4), ...self::chain(1, 5)], adoption: 3));
+        $this->assertFindings([[ViolationKind::UnchainedEntry, 6]], new ChainVerifier()->verify(self::TABLE, [...self::chain(3), ...$since, ['id' => 6, 'hash' => null, 'previous_hash' => null] + EntryHasherTest::row()], adoption: 3));
+    }
+
+    public function testOnlyTheCheckpointsThatVerifyCanBeTimestamped(): void
+    {
+        $entries = self::chain(3);
+        $keyPair = KeyPair::generate();
+        $signer = new CheckpointSigner($keyPair->secretKey);
+        $first = $signer->sign(self::checkpoint(CheckpointKind::Seal, 1, $entries[0]['hash'], null))->withId(1);
+        $second = $signer->sign(self::checkpoint(CheckpointKind::Seal, 2, $entries[1]['hash'], $first->hash()))->withId(2);
+        $third = $signer->sign(self::checkpoint(CheckpointKind::Seal, 3, $entries[2]['hash'], $second->hash()))->withId(3);
+        $verifier = new ChainVerifier(new CheckpointSigner(verifyKeys: [$keyPair->publicKey]));
+
+        $this->assertSame([[$first, $second, $third], []], $verifier->timestampable(self::TABLE, [$first, $second, $third]));
+        $this->assertSame([[$first, $second, $third], []], $verifier->timestampable(mb_strtoupper(self::TABLE), [$first, $second, $third]));
+        $this->assertSame([[$first, $second], ['Checkpoint #3 is not timestamped: it does not follow the checkpoint before it. Run audit:verify.']], $verifier->timestampable(self::TABLE, [$first, $second, $second->withId(3)]));
+
+        $forged = new Checkpoint(self::TABLE, CheckpointKind::Seal, 2, $entries[1]['hash'], $first->hash(), new \DateTimeImmutable('2026-12-18 00:00:00'), [], $second->keyId, $second->signature, 2, $second->algorithm);
+        $this->assertSame([[$first], ['Checkpoint #2 is not timestamped: its signature does not verify. Run audit:verify.', 'Checkpoint #3 is not timestamped: it does not follow the checkpoint before it. Run audit:verify.']], $verifier->timestampable(self::TABLE, [$first, $forged, $third]));
+        $afterForged = $signer->sign(self::checkpoint(CheckpointKind::Seal, 3, $entries[2]['hash'], $forged->hash()))->withId(3);
+        $this->assertSame([[$first, $afterForged], ['Checkpoint #2 is not timestamped: its signature does not verify. Run audit:verify.']], $verifier->timestampable(self::TABLE, [$first, $forged, $afterForged]), 'Each checkpoint is compared with the one before it.');
+        $this->assertSame([[$first, $second], ['Checkpoint #3 is not timestamped: its signature does not verify. Run audit:verify.']], $verifier->timestampable(self::TABLE, [$first, $second, self::checkpoint(CheckpointKind::Seal, 3, $entries[2]['hash'], $second->hash())->withId(3)]), 'An unsigned checkpoint does not verify.');
+        $this->assertSame([[$first, $forged], []], new ChainVerifier()->timestampable(self::TABLE, [$first, $forged]), 'Signatures are not checked without verify key.');
+
+        $copied = new Checkpoint('author_audit', CheckpointKind::Seal, 2, $entries[1]['hash'], $first->hash(), new \DateTimeImmutable('2026-12-17 21:00:00'), [], null, null, 2);
+        $this->assertSame([[$first], ['Checkpoint #2 is not timestamped: it belongs to the audit table "author_audit". Run audit:verify.']], new ChainVerifier()->timestampable(self::TABLE, [$first, $copied]));
+    }
+
     public function testWithoutVerifyKeySignaturesAreANotice(): void
     {
         $entries = self::chain(1);
