@@ -192,8 +192,8 @@ right after sealing (`audit:checkpoint`):
   usage: RFC 3161 § 2.3) and the message imprint. It counts the timestamped checkpoints and gives the date of the latest. A token that does not match is
   `invalid_timestamp`; one whose chain cannot be verified (or whose certificate cannot be found) is
   `untrusted_timestamp`, unless another timestamp of the checkpoint is valid: then it is the `superseded_timestamps`
-  notice; without trusted certificates (or `ext-openssl`), the tokens are reported as `unverified_timestamps`, a
-  notice. A `timestamps` column that cannot be read is `invalid_timestamp` too (the other checkpoints are verified);
+  notice; without trusted certificates, the tokens are reported as `unverified_timestamps`, a notice (without
+  `ext-openssl` too, unless trusted certificates are configured: the providers then refuse to verify). A `timestamps` column that cannot be read is `invalid_timestamp` too (the other checkpoints are verified);
 - once a checkpoint of a table is timestamped, the next ones are expected to be: those without timestamp are the
   `untimestamped_checkpoints` notice, with the first of them. An authority that failed gives it until the next run;
   checkpoints signed again with a stolen key give it for good: alert on it when it outlasts your seal schedule.
