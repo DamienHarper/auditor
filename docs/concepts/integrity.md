@@ -210,6 +210,12 @@ copy are reported as `unanchored_checkpoints`, a notice (not published yet, or t
 file that fails (a full disk) fails the publication; a line it left half written makes the copy unreadable: keep the
 file as evidence and publish to a new one.
 
+A checkpoint whose publication failed is appended to the file by the next scheduled seal of auditor-bundle and
+auditor-laravel (`NdjsonCheckpointLog::publishMissing()`), never to a file that does not exist: a copy that was
+deleted is not written again from the database, whose checkpoints may have been deleted too. A verification against
+a copy that does not exist yet passes for the tables without checkpoint, and fails for the others; one against a
+copy that cannot be read still verifies the tables, without the copy, and fails.
+
 ## 📥 Adopting existing entries
 
 An application that turns integrity on keeps the entries it wrote before, out of the chain. `audit:integrity:adopt`

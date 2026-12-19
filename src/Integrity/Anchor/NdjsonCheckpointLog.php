@@ -111,6 +111,54 @@ final readonly class NdjsonCheckpointLog implements CheckpointPublisherInterface
         return $checkpoints;
     }
 
+    /**
+     * Whether the file exists: the first checkpoint published creates it.
+     */
+    public function exists(): bool
+    {
+        return is_file($this->path);
+    }
+
+    /**
+     * Appends the checkpoints that the file does not hold yet (those whose publication failed), and returns them. The
+     * file must exist: a copy that was deleted is not written again from the database, whose checkpoints may have
+     * been deleted too.
+     *
+     * @param iterable<Checkpoint> $checkpoints
+     *
+     * @return list<Checkpoint>
+     *
+     * @throws InvalidArgumentException when the file cannot be read
+     * @throws \RuntimeException        when it cannot be written
+     * @throws \JsonException
+     */
+    public function publishMissing(iterable $checkpoints): array
+    {
+        $anchored = [];
+        foreach ($this->read() as $copy) {
+            $anchored[self::key($copy)] = true;
+        }
+
+        $published = [];
+        foreach ($checkpoints as $checkpoint) {
+            if (!isset($anchored[self::key($checkpoint)])) {
+                $this->publish($checkpoint);
+                $anchored[self::key($checkpoint)] = true;
+                $published[] = $checkpoint;
+            }
+        }
+
+        return $published;
+    }
+
+    /**
+     * A checkpoint as the verification matches it with its copy: its table and id.
+     */
+    private static function key(Checkpoint $checkpoint): string
+    {
+        return mb_strtolower($checkpoint->auditTable).'#'.($checkpoint->id ?? $checkpoint->hash());
+    }
+
     private static function lastByte(string $path): ?string
     {
         $handle = @fopen($path, 'r');

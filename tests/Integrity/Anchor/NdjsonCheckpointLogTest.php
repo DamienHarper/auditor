@@ -63,6 +63,39 @@ final class NdjsonCheckpointLogTest extends TestCase
         new NdjsonCheckpointLog($this->path)->read();
     }
 
+    public function testTheCheckpointsMissingFromTheFileArePublished(): void
+    {
+        $log = new NdjsonCheckpointLog($this->path);
+        $this->assertFalse($log->exists());
+        $first = new Checkpoint('post_audit', CheckpointKind::Seal, 3, str_repeat('a', 64), null, new \DateTimeImmutable('2026-12-17 21:00:00'), id: 1);
+        $second = new Checkpoint('post_audit', CheckpointKind::Seal, 5, str_repeat('b', 64), $first->hash(), new \DateTimeImmutable('2026-12-17 22:00:00'), id: 2);
+        $third = new Checkpoint('post_audit', CheckpointKind::Seal, 7, str_repeat('c', 64), $second->hash(), new \DateTimeImmutable('2026-12-17 23:00:00'), id: 3);
+        // the same id in another table
+        $other = new Checkpoint('Comment_Audit', CheckpointKind::Seal, 2, str_repeat('d', 64), null, new \DateTimeImmutable('2026-12-17 23:00:00'), id: 2);
+
+        try {
+            $log->publishMissing([$first]);
+            $this->fail('A copy that does not exist must not be written again from the database.');
+        } catch (InvalidArgumentException $invalidArgumentException) {
+            $this->assertStringContainsString('cannot be read', $invalidArgumentException->getMessage());
+        }
+
+        $this->assertFalse($log->exists());
+        $log->publish($first);
+        $log->publish($third);
+        $this->assertTrue($log->exists());
+
+        $this->assertSame([$second, $other], $log->publishMissing([$first, $second, $third, $other, $second]));
+        $this->assertSame([], $log->publishMissing([$first, $second, $third]));
+        $this->assertSame([1, 3, 2, 2], array_map(static fn (Checkpoint $checkpoint): ?int => $checkpoint->id, $log->read()));
+        $this->assertSame([], $log->publishMissing([new Checkpoint('COMMENT_AUDIT', CheckpointKind::Seal, 2, str_repeat('d', 64), null, new \DateTimeImmutable('2026-12-17 23:00:00'), id: 2)]));
+
+        // without id, by hash
+        $unsaved = new Checkpoint('post_audit', CheckpointKind::Seal, 9, str_repeat('e', 64), $third->hash(), new \DateTimeImmutable('2026-12-18 00:00:00'));
+        $this->assertSame([$unsaved], $log->publishMissing([$unsaved]));
+        $this->assertSame([], $log->publishMissing([$unsaved]));
+    }
+
     public function testALineThatIsNotJsonIsRefused(): void
     {
         file_put_contents($this->path, "not json\n");
