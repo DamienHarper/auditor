@@ -225,7 +225,8 @@ chain from its first entry:
   `adoption_in_progress` notice;
 - the old entries are chained by batches, one transaction each, while the application keeps writing; an interrupted
   run goes on where it stopped. The entries chained since the activation are then checked again and linked with the
-  head of the table locked, and the adoption is cleared;
+  head of the table locked, and the adoption is cleared. An adoption that cannot finish is abandoned: the old entries
+  it chained are unchained again;
 - entries in a legacy format that a provider would still convert are refused: convert them first.
 
 Run it right after enabling integrity, then seal (`--seal`, or the next scheduled `audit:checkpoint`).
