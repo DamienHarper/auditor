@@ -28,6 +28,11 @@ use DH\Auditor\Tests\Integrity\ChainVerifierTest;
 final readonly class ChainVerifier
 {
     /**
+     * Seconds after its checkpoint beyond which the earliest timestamp of a checkpoint is late (late_timestamps).
+     */
+    public const int LATE_TIMESTAMP = 86_400;
+
+    /**
      * @param null|CheckpointSigner  $signer            verifies the signatures of the checkpoints; null when no verify key is set
      * @param null|TimestampVerifier $timestampVerifier verifies the timestamps of the checkpoints; null not to check them
      */
@@ -227,6 +232,9 @@ final readonly class ChainVerifier
         // has lost its timestamps
         $timestamping = false;
         $untimestamped = [];
+        // a timestamp proves its own date: one obtained long after its checkpoint proves nothing about the date of the
+        // checkpoint (an authority that was down, or a checkpoint signed again and timestamped anew)
+        $late = [];
         foreach ($checkpoints as $checkpoint) {
             if (mb_strtolower($checkpoint->auditTable) !== mb_strtolower($auditTable)) {
                 continue;
@@ -257,6 +265,7 @@ final readonly class ChainVerifier
             }
 
             $valid = false;
+            $earliest = null;
             $untrusted = [];
             foreach ($timestamps as $timestamp) {
                 $violation = match ($this->timestampVerifier->verify($timestamp, $checkpoint->hash())) {
@@ -278,10 +287,18 @@ final readonly class ChainVerifier
                     if ($genTime instanceof \DateTimeImmutable && (!$report->lastTimestamp instanceof \DateTimeImmutable || $genTime > $report->lastTimestamp)) {
                         $report->lastTimestamp = $genTime;
                     }
+
+                    if ($genTime instanceof \DateTimeImmutable && (!$earliest instanceof \DateTimeImmutable || $genTime < $earliest)) {
+                        $earliest = $genTime;
+                    }
                 }
             }
 
             if ($valid) {
+                if ($earliest instanceof \DateTimeImmutable && $earliest->getTimestamp() - $checkpoint->createdAt->getTimestamp() > self::LATE_TIMESTAMP) {
+                    $late[] = $checkpoint;
+                }
+
                 // proven by another timestamp: an authority whose certificate has expired since is no violation
                 ++$report->timestampedCheckpoints;
                 $superseded += \count($untrusted);
@@ -300,6 +317,10 @@ final readonly class ChainVerifier
 
         if ([] !== $untimestamped) {
             $report->add(new Violation(ViolationKind::UntimestampedCheckpoints, \sprintf('%d checkpoints written after the first timestamped one have no timestamp (the first, #%s, on %s UTC): an authority failed (the next seal timestamps them), or they were signed again.', \count($untimestamped), $untimestamped[0]->id ?? '?', $untimestamped[0]->createdAt->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s'))));
+        }
+
+        if ([] !== $late) {
+            $report->add(new Violation(ViolationKind::LateTimestamps, \sprintf('%d checkpoints were timestamped more than a day after their date (the first, #%s, on %s UTC): they are proven at the date of their timestamp only. An authority that was down gives it; otherwise they were signed again (compare with the anchored copy).', \count($late), $late[0]->id ?? '?', $late[0]->createdAt->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s'))));
         }
 
         if ($unverified > 0) {

@@ -162,9 +162,13 @@ a newer version, or tampered with, and the verification fails until a version th
 ## ⏰ Timestamps
 
 A signed checkpoint proves what the holder of the signing key stated, at the date of the application clock. A
-timestamp authority (TSA) outside the application can prove that the checkpoint existed at a date: after that, neither
-a stolen key nor a wrong clock can forge or backdate it: a checkpoint signed again loses its timestamps, which the
-verification reports. The providers ask each configured authority for an RFC 3161 timestamp token of each checkpoint,
+timestamp authority (TSA) outside the application can prove that the checkpoint existed at a date, the date of the
+timestamp: neither a stolen key nor a wrong clock can backdate a timestamp. A checkpoint signed again with a stolen key
+either loses its timestamps (`untimestamped_checkpoints`, once a later checkpoint is timestamped) or gets new ones,
+dated from the rewrite (`late_timestamps`: timestamped more than a day after its date). Both are notices, because an
+authority that was down gives them too until the next seal: alert on them, and compare with the
+[anchored copy](#-anchored-copy), which is what proves a rewrite by someone holding the key and the database (removing
+every timestamp of a table leaves no trace in the table itself). The providers ask each configured authority for an RFC 3161 timestamp token of each checkpoint,
 right after sealing (`audit:checkpoint`):
 
 - the token covers the SHA-256 of the signed payload of the checkpoint (`Checkpoint::hash()`), with a nonce; an answer

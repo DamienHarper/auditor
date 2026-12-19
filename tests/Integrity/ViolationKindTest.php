@@ -26,6 +26,7 @@ final class ViolationKindTest extends TestCase
             ViolationKind::SupersededTimestamps,
             ViolationKind::AdoptionInProgress,
             ViolationKind::UntimestampedCheckpoints,
+            ViolationKind::LateTimestamps,
         ], $notices);
     }
 }

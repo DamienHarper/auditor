@@ -129,10 +129,17 @@ enum ViolationKind: string
     case UntimestampedCheckpoints = 'untimestamped_checkpoints';
 
     /**
+     * Notice: checkpoints were timestamped more than a day after their date (ChainVerifier::LATE_TIMESTAMP): they are
+     * proven at the date of their timestamp only. An authority that was down gives it (the next seal timestamps the
+     * checkpoints it missed), and so does a checkpoint signed again with a stolen key, then timestamped anew.
+     */
+    case LateTimestamps = 'late_timestamps';
+
+    /**
      * Whether this is a notice, which does not make the verification fail.
      */
     public function isNotice(): bool
     {
-        return \in_array($this, [self::UnverifiedCheckpoints, self::EntriesBeforeActivation, self::UnverifiedTimestamps, self::UnanchoredCheckpoints, self::SupersededTimestamps, self::AdoptionInProgress, self::UntimestampedCheckpoints], true);
+        return \in_array($this, [self::UnverifiedCheckpoints, self::EntriesBeforeActivation, self::UnverifiedTimestamps, self::UnanchoredCheckpoints, self::SupersededTimestamps, self::AdoptionInProgress, self::UntimestampedCheckpoints, self::LateTimestamps], true);
     }
 }

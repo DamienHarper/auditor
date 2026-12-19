@@ -371,9 +371,11 @@ final class ChainVerifierTest extends TestCase
         }
 
         $entries = self::chain(2);
-        $first = self::checkpoint(CheckpointKind::Seal, 1, $entries[0]['hash'], null)->withId(1);
+        // timestamped right after they were written
+        $now = new \DateTimeImmutable();
+        $first = self::checkpoint(CheckpointKind::Seal, 1, $entries[0]['hash'], null, createdAt: $now)->withId(1);
         $first = $first->withTimestamp(new Timestamp(Timestamp::RFC3161, 'tsa', base64_encode(TestTsa::token($first->hash()))));
-        $second = self::checkpoint(CheckpointKind::Seal, 2, $entries[1]['hash'], $first->hash())->withId(2);
+        $second = self::checkpoint(CheckpointKind::Seal, 2, $entries[1]['hash'], $first->hash(), createdAt: $now)->withId(2);
         // the token of the first checkpoint, copied to the second
         $copied = $second->withTimestamp($first->timestamps[0]);
 
@@ -394,7 +396,7 @@ final class ChainVerifierTest extends TestCase
         $this->assertSame(1, $report->timestampedCheckpoints);
         $this->assertSame([ViolationKind::UnverifiedCheckpoints, ViolationKind::SupersededTimestamps, ViolationKind::UntimestampedCheckpoints], self::noticeKinds($report));
         // alone, it fails the verification
-        $alone = self::checkpoint(CheckpointKind::Seal, 1, $entries[0]['hash'], null)->withId(1)->withTimestamp($untrusted);
+        $alone = self::checkpoint(CheckpointKind::Seal, 1, $entries[0]['hash'], null, createdAt: $now)->withId(1)->withTimestamp($untrusted);
         $this->assertFindings([[ViolationKind::UntrustedTimestamp, null]], new ChainVerifier(timestampVerifier: new TimestampVerifier([TestTsa::DIRECTORY.'/root.crt']))->verify(self::TABLE, $entries, [$alone]));
         // an invalid token is a violation, whatever the others
         $this->assertFindings([[ViolationKind::InvalidTimestamp, null]], new ChainVerifier(timestampVerifier: new TimestampVerifier([TestTsa::DIRECTORY.'/root.crt']))->verify(self::TABLE, $entries, [$first, $copied->withTimestamp($second->withTimestamp(new Timestamp(Timestamp::RFC3161, 'tsa', base64_encode(TestTsa::token($second->hash()))))->timestamps[0])]));
@@ -411,7 +413,7 @@ final class ChainVerifierTest extends TestCase
         // checked
         $earlier = $second->withTimestamp(new Timestamp(Timestamp::RFC3161, 'tsa', base64_encode(TestTsa::token($second->hash()))));
         usleep(5_000);
-        $unstamped = self::checkpoint(CheckpointKind::Seal, 1, $entries[0]['hash'], null)->withId(1);
+        $unstamped = self::checkpoint(CheckpointKind::Seal, 1, $entries[0]['hash'], null, createdAt: $now)->withId(1);
         $later = $unstamped->withTimestamp(new Timestamp(Timestamp::RFC3161, 'tsa', base64_encode(TestTsa::token($unstamped->hash()))));
         $ofAnotherTable = new Checkpoint('comment_audit', CheckpointKind::Seal, 1, EntryHasher::GENESIS, null, new \DateTimeImmutable(), id: 9)->withTimestamp($first->timestamps[0]);
         $report = new ChainVerifier(timestampVerifier: new TimestampVerifier([TestTsa::DIRECTORY.'/root.crt']))->verify(self::TABLE, $entries, [$later, $earlier, $ofAnotherTable]);
@@ -427,6 +429,29 @@ final class ChainVerifierTest extends TestCase
         $report = new ChainVerifier(timestampVerifier: new TimestampVerifier([TestTsa::DIRECTORY.'/root.crt']))->verify(self::TABLE, $entries, [$first, $other]);
         $this->assertTrue($report->isValid());
         $this->assertSame([ViolationKind::UnverifiedCheckpoints, ViolationKind::UnverifiedTimestamps], self::noticeKinds($report));
+    }
+
+    public function testACheckpointTimestampedLongAfterItsDateIsReported(): void
+    {
+        if (!TestTsa::isAvailable()) {
+            $this->markTestSkipped('The openssl extension and command line tool are needed.');
+        }
+
+        $entries = self::chain(2);
+        $verifier = new ChainVerifier(timestampVerifier: new TimestampVerifier([TestTsa::DIRECTORY.'/root.crt']));
+        $now = new \DateTimeImmutable();
+        $stamp = static fn (Checkpoint $checkpoint): Checkpoint => $checkpoint->withTimestamp(new Timestamp(Timestamp::RFC3161, 'tsa', base64_encode(TestTsa::token($checkpoint->hash()))));
+        // a day after its date: not late yet (a seal schedule, an authority down for a while)
+        $first = $stamp(self::checkpoint(CheckpointKind::Seal, 1, $entries[0]['hash'], null, createdAt: $now->sub(new \DateInterval('PT23H50M')))->withId(1));
+        $report = $verifier->verify(self::TABLE, $entries, [$first]);
+        $this->assertNotContains(ViolationKind::LateTimestamps, self::noticeKinds($report));
+
+        // two days after (signed again, and timestamped anew): a notice, it may be an authority that was down
+        $second = $stamp(self::checkpoint(CheckpointKind::Seal, 2, $entries[1]['hash'], $first->hash(), createdAt: $now->sub(new \DateInterval('P2D')))->withId(2));
+        $report = $verifier->verify(self::TABLE, $entries, [$first, $second]);
+        $this->assertTrue($report->isValid());
+        $this->assertSame([ViolationKind::UnverifiedCheckpoints, ViolationKind::LateTimestamps], self::noticeKinds($report));
+        $this->assertSame(\sprintf('1 checkpoints were timestamped more than a day after their date (the first, #2, on %s UTC): they are proven at the date of their timestamp only. An authority that was down gives it; otherwise they were signed again (compare with the anchored copy).', $second->createdAt->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s')), $report->getNotices()[1]->message);
     }
 
     public function testTheCheckpointsAfterTheFirstTimestampedOneAreExpectedToBeTimestamped(): void
@@ -557,9 +582,9 @@ final class ChainVerifierTest extends TestCase
     /**
      * @param array<string, mixed> $data
      */
-    private static function checkpoint(CheckpointKind $kind, ?int $entryId, string $entryHash, ?string $previousHash, array $data = []): Checkpoint
+    private static function checkpoint(CheckpointKind $kind, ?int $entryId, string $entryHash, ?string $previousHash, array $data = [], ?\DateTimeImmutable $createdAt = null): Checkpoint
     {
-        return new Checkpoint(self::TABLE, $kind, $entryId, $entryHash, $previousHash, new \DateTimeImmutable('2026-12-17 21:00:00'), $data);
+        return new Checkpoint(self::TABLE, $kind, $entryId, $entryHash, $previousHash, $createdAt ?? new \DateTimeImmutable('2026-12-17 21:00:00'), $data);
     }
 
     /**

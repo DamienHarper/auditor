@@ -93,9 +93,10 @@ that cannot be sealed is reported, and the command exits with a non-zero code: a
 ## ⏰ 7. Timestamp the checkpoints
 
 A signature proves what the holder of the key stated, at the date of its clock. An RFC 3161 timestamp authority (TSA)
-proves that each checkpoint existed at a date, independently of the application: neither a stolen key nor a wrong
-clock can forge or backdate a timestamped checkpoint (checkpoints signed again lose their timestamps: alert on the
-`untimestamped_checkpoints` notice when it outlasts your seal schedule).
+proves that each checkpoint existed at a date, the date of the timestamp, independently of the application: neither a
+stolen key nor a wrong clock can backdate a timestamp (checkpoints signed again lose their timestamps or get later
+ones: alert on the `untimestamped_checkpoints` and `late_timestamps` notices when they outlast your seal schedule, and
+keep an [anchored copy](../concepts/integrity.md#-anchored-copy), which proves such a rewrite).
 
 - For a proof against your own application, any RFC 3161 authority works (FreeTSA, the authorities of certificate
   vendors).
