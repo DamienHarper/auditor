@@ -130,12 +130,20 @@ enum ViolationKind: string
     case UntimestampedCheckpoints = 'untimestamped_checkpoints';
 
     /**
-     * Notice: checkpoints were timestamped more than a day after their date (ChainVerifier::LATE_TIMESTAMP): they are
-     * proven at the date of their timestamp only. An authority that was down gives it (the next seal timestamps the
+     * Notice: checkpoints written after the first one timestamped on time were timestamped more than a day after their
+     * date (ChainVerifier::LATE_TIMESTAMP): they are proven at the date of their timestamp only. An authority that was down gives it (the next seal timestamps the
      * checkpoints it missed), and so does a checkpoint signed again with a stolen key, with its date, then timestamped
      * anew.
      */
     case LateTimestamps = 'late_timestamps';
+
+    /**
+     * Notice: checkpoints written before the first one timestamped on time were timestamped more than a day after their
+     * date: they are proven at the date of their timestamp only. Timestamps added to existing checkpoints give it (an
+     * authority configured since, or added once the certificate of another one expired), and so does a rewrite, with a
+     * stolen key, of every checkpoint from the first one: only the anchored copy tells them apart.
+     */
+    case TimestampedAfterwards = 'timestamped_afterwards';
 
     /**
      * Notice: checkpoints are dated after their earliest valid timestamp, or before the checkpoint they follow (beyond
@@ -148,6 +156,6 @@ enum ViolationKind: string
      */
     public function isNotice(): bool
     {
-        return \in_array($this, [self::UnverifiedCheckpoints, self::EntriesBeforeActivation, self::UnverifiedTimestamps, self::UnanchoredCheckpoints, self::SupersededTimestamps, self::AdoptionInProgress, self::UntimestampedCheckpoints, self::LateTimestamps, self::MisdatedCheckpoints], true);
+        return \in_array($this, [self::UnverifiedCheckpoints, self::EntriesBeforeActivation, self::UnverifiedTimestamps, self::UnanchoredCheckpoints, self::SupersededTimestamps, self::AdoptionInProgress, self::UntimestampedCheckpoints, self::LateTimestamps, self::TimestampedAfterwards, self::MisdatedCheckpoints], true);
     }
 }

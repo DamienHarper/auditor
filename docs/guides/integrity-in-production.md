@@ -96,7 +96,8 @@ A signature proves what the holder of the key stated, at the date of its clock. 
 proves that each checkpoint existed at a date, the date of the timestamp, independently of the application: neither a
 stolen key nor a wrong clock can backdate a timestamp (checkpoints signed again lose their timestamps or get later
 ones: alert on the `untimestamped_checkpoints`, `late_timestamps` and `misdated_checkpoints` notices when they outlast
-your seal schedule, and
+your seal schedule, and on a `timestamped_afterwards` notice that appears or grows once the authorities are in place
+(the checkpoints sealed before them give it for good), and
 keep an [anchored copy](../concepts/integrity.md#-anchored-copy), which proves such a rewrite).
 
 - For a proof against your own application, any RFC 3161 authority works (FreeTSA, the authorities of certificate

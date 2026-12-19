@@ -294,8 +294,12 @@ final readonly class ChainVerifier
         $timestamping = false;
         $untimestamped = [];
         // a timestamp proves its own date: one obtained long after its checkpoint proves nothing about the date of the
-        // checkpoint (an authority that was down, or a checkpoint signed again and timestamped anew)
+        // checkpoint (an authority that was down, or a checkpoint signed again and timestamped anew); before the first
+        // checkpoint timestamped on time, timestamps added to existing checkpoints (an authority configured, or added
+        // once the certificate of another one expired) are expected: told apart
         $late = [];
+        $afterwards = [];
+        $onTime = false;
         // a checkpoint signed again with another date (to escape the late timestamps): dated after its own timestamp,
         // or before the checkpoint it follows
         $misdated = [];
@@ -365,7 +369,13 @@ final readonly class ChainVerifier
 
             if ($valid) {
                 if ($earliest instanceof \DateTimeImmutable && $earliest->getTimestamp() - $checkpoint->createdAt->getTimestamp() > self::LATE_TIMESTAMP) {
-                    $late[] = $checkpoint;
+                    if ($onTime) {
+                        $late[] = $checkpoint;
+                    } else {
+                        $afterwards[] = $checkpoint;
+                    }
+                } else {
+                    $onTime = true;
                 }
 
                 if ($earliest instanceof \DateTimeImmutable && $checkpoint->createdAt->getTimestamp() - $earliest->getTimestamp() > self::CLOCK_SKEW && !\in_array($checkpoint, $misdated, true)) {
@@ -394,6 +404,10 @@ final readonly class ChainVerifier
 
         if ([] !== $late) {
             $report->add(new Violation(ViolationKind::LateTimestamps, \sprintf('%d checkpoints were timestamped more than a day after their date (the first, #%s, on %s UTC): they are proven at the date of their timestamp only. An authority that was down gives it; otherwise they were signed again (compare with the anchored copy).', \count($late), $late[0]->id ?? '?', $late[0]->createdAt->setTimezone(new \DateTimeZone('UTC'))->format('Y-m-d H:i:s'))));
+        }
+
+        if ([] !== $afterwards) {
+            $report->add(new Violation(ViolationKind::TimestampedAfterwards, \sprintf('%d checkpoints written before the first one timestamped on time were timestamped more than a day after their date (the first, #%s, on %s UTC): they are proven at the date of their timestamp only. Timestamps added to existing checkpoints give it (an authority configured since, or added once the certificate of another one expired), and so does a rewrite of every checkpoint from the first one (compare with the anchored copy).', \count($afterwards), $afterwards[0]->id ?? '?', $afterwards[0]->createdAt->format('Y-m-d H:i:s'))));
         }
 
         if ([] !== $misdated) {

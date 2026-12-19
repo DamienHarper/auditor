@@ -165,10 +165,11 @@ A signed checkpoint proves what the holder of the signing key stated, at the dat
 timestamp authority (TSA) outside the application can prove that the checkpoint existed at a date, the date of the
 timestamp: neither a stolen key nor a wrong clock can backdate a timestamp. A checkpoint signed again with a stolen key
 either loses its timestamps (`untimestamped_checkpoints`, once a later checkpoint is timestamped) or gets new ones,
-dated from the rewrite: with its date kept, it is timestamped more than a day after it (`late_timestamps`); dated
-again, it is dated after its timestamp or before the checkpoint it follows (`misdated_checkpoints`, beyond five minutes
-of clock skew), unless every later checkpoint is dated again too. They are notices, because an authority that was
-down, or a wrong clock, gives them too: alert on them, and compare with the
+dated from the rewrite: with its date kept, it is timestamped more than a day after it (`late_timestamps`, once a
+checkpoint before it was timestamped on time); dated again, it is dated after its timestamp or before the checkpoint it
+follows (`misdated_checkpoints`, beyond five minutes of clock skew), unless every later checkpoint is dated again too.
+They are notices, because an authority that was down, or a wrong clock, gives them too: alert on them, and compare
+with the
 [anchored copy](#-anchored-copy), which is what proves a rewrite by someone holding the key and the database (removing
 every timestamp of a table leaves no trace in the table itself). The providers ask each configured authority for an RFC 3161 timestamp token of each checkpoint,
 right after sealing (`audit:checkpoint`):
@@ -196,7 +197,13 @@ right after sealing (`audit:checkpoint`):
   `ext-openssl` too, unless trusted certificates are configured: the providers then refuse to verify). A `timestamps` column that cannot be read is `invalid_timestamp` too (the other checkpoints are verified);
 - once a checkpoint of a table is timestamped, the next ones are expected to be: those without timestamp are the
   `untimestamped_checkpoints` notice, with the first of them. An authority that failed gives it until the next run;
-  checkpoints signed again with a stolen key give it for good: alert on it when it outlasts your seal schedule.
+  checkpoints signed again with a stolen key give it for good: alert on it when it outlasts your seal schedule;
+- a checkpoint timestamped more than a day after its date is proven at the date of its timestamp only: after the first
+  checkpoint of the table timestamped on time, it is the `late_timestamps` notice (an authority that was down, or a
+  checkpoint signed again and timestamped anew); before it, the `timestamped_afterwards` notice, which an authority
+  configured on a table already sealed gives for good, and so does one added once the certificate of another has
+  expired. A rewrite of every checkpoint from the first one gives it too: once the authorities are in place, record
+  its count (the anchored copy tells the two apart).
 
 Any RFC 3161 authority works: a free one (FreeTSA, the authorities of some certificate vendors) for a proof against
 the application itself, a **qualified** one (eIDAS, listed on the EU Trust List) when the date must have a legal

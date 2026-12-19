@@ -87,8 +87,10 @@ checkpoint existed at a date, the date of the timestamp, without trusting the ap
 clock cannot backdate a timestamp. Checkpoints signed again with a stolen key have lost their timestamps
 (`untimestamped_checkpoints`) or got new ones, dated from the rewrite (`late_timestamps` when the rewrite kept their
 date, `misdated_checkpoints` when it dated them after their timestamps or before the checkpoints they follow):
-notices that an authority down, or a wrong clock, also gives, so alert on them when they last. A rewrite that dates
-again every checkpoint from the first one it changes leaves none of them: against someone who holds the key and the
+notices that an authority down, or a wrong clock, also gives, so alert on them when they last. The checkpoints sealed
+before an authority was configured are timestamped late too, once: that is the `timestamped_afterwards` notice, kept
+apart so that it does not raise the alert. A rewrite that dates again every checkpoint from the first one it changes,
+or that rewrites every checkpoint from the first one, leaves none of the others: against someone who holds the key and the
 database, the [anchored copy](../concepts/integrity.md#-anchored-copy) is what proves the rewrite.
 
 ### Which timestamp authority should I use?
@@ -179,8 +181,13 @@ your hosting. See [Compliance](../compliance.md).
      checkpoint);
    - `untimestamped_checkpoints` (a notice): checkpoints after the first timestamped one have none. Lasting past the
      next seal, they may have been signed again;
-   - `late_timestamps` (a notice): checkpoints were timestamped more than a day after their date. Without an outage of
-     the authority at the time, they were signed again: compare with the anchored copy;
+   - `late_timestamps` (a notice): checkpoints written after the first one timestamped on time were timestamped more
+     than a day after their date. Without an outage of the authority at the time, they were signed again: compare with
+     the anchored copy;
+   - `timestamped_afterwards` (a notice): checkpoints written before the first one timestamped on time were timestamped
+     late. Expected once an authority is configured on a table already sealed (or added once the certificate of
+     another has expired); a count that grows, or that appears without such a change, is a rewrite of every
+     checkpoint: compare with the anchored copy;
    - `misdated_checkpoints` (a notice): checkpoints are dated after their timestamp, or before the checkpoint they
      follow. Without a wrong clock on the host that sealed them, they were signed again with another date: compare
      with the anchored copy.
