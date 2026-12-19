@@ -24,6 +24,9 @@ use DH\Auditor\Tests\Integrity\CheckpointTest;
  */
 final readonly class Checkpoint
 {
+    /**
+     * Date of the checkpoint, in UTC, to the second: the providers store it so, and the timestamps are compared with it.
+     */
     public \DateTimeImmutable $createdAt;
 
     /**
@@ -58,6 +61,7 @@ final readonly class Checkpoint
             throw new InvalidArgumentException('The hashes of a checkpoint must be 64 hexadecimal characters.');
         }
 
+        $createdAt = $createdAt->setTimezone(new \DateTimeZone('UTC'));
         $this->createdAt = $createdAt->setTime(
             (int) $createdAt->format('G'),
             (int) $createdAt->format('i'),
@@ -166,7 +170,7 @@ final readonly class Checkpoint
     public static function fromRow(array $row): self
     {
         $kind = \is_string($row['kind'] ?? null) ? CheckpointKind::tryFrom($row['kind']) : null;
-        $createdAt = \is_string($row['created_at'] ?? null) ? \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', mb_substr($row['created_at'], 0, 19)) : false;
+        $createdAt = \is_string($row['created_at'] ?? null) ? \DateTimeImmutable::createFromFormat('!Y-m-d H:i:s', mb_substr($row['created_at'], 0, 19), new \DateTimeZone('UTC')) : false;
         // the JSON column as read, or already decoded (a cast); null is no data
         $data = $row['data'] ?? [];
         $data = \is_string($data) ? json_decode($data, true) : $data;

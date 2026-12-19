@@ -37,6 +37,29 @@ final class CheckpointTest extends TestCase
         $this->assertSame('2026-12-17 21:00:00.000000', $checkpoint->createdAt->format('Y-m-d H:i:s.u'));
     }
 
+    public function testTheDateIsKeptInUtc(): void
+    {
+        $checkpoint = new Checkpoint('post_audit', CheckpointKind::Seal, 1, EntryHasher::GENESIS, null, new \DateTimeImmutable('2026-12-18 06:00:00', new \DateTimeZone('Asia/Tokyo')));
+
+        $this->assertSame('UTC', $checkpoint->createdAt->getTimezone()->getName());
+        $this->assertSame('2026-12-17 21:00:00', $checkpoint->toRow()['created_at']);
+        $this->assertStringContainsString('"created_at":"2026-12-17 21:00:00"', $checkpoint->payload());
+    }
+
+    public function testARowIsReadInUtcWhateverTheDefaultTimeZone(): void
+    {
+        $default = date_default_timezone_get();
+        date_default_timezone_set('Asia/Tokyo');
+
+        try {
+            $read = Checkpoint::fromRow(new Checkpoint('post_audit', CheckpointKind::Seal, 1, EntryHasher::GENESIS, null, new \DateTimeImmutable('2026-12-17 21:00:00', new \DateTimeZone('UTC')))->toRow());
+        } finally {
+            date_default_timezone_set($default);
+        }
+
+        $this->assertSame(new \DateTimeImmutable('2026-12-17 21:00:00', new \DateTimeZone('UTC'))->getTimestamp(), $read->createdAt->getTimestamp());
+    }
+
     public function testTheSignatureAndTheIdAreNotPartOfThePayload(): void
     {
         $checkpoint = new Checkpoint('post_audit', CheckpointKind::Seal, 1, EntryHasher::GENESIS, null, new \DateTimeImmutable('2026-12-17 21:00:00'), keyId: 'abcdef0123456789', algorithm: 'ed25519');
