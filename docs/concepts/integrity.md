@@ -114,8 +114,9 @@ A hash chain without a secret only protects what a signed checkpoint, or a copy 
 checkpoints often (every 5 minutes is a good default), keep the signing key out of the database, and publish the
 checkpoints outside it if the threat includes the application servers: providers dispatch a
 `DH\Auditor\Event\CheckpointCreatedEvent` after storing each checkpoint, which the [anchored copy](#-anchored-copy)
-uses, as can any listener. The event is dispatched once the checkpoint is
-committed: when a listener fails, the provider throws a `DH\Auditor\Exception\CheckpointDispatchException`, which holds
+uses, as can any listener. It cannot be stopped (it has no `stopPropagation()`): every listener hears it, so that
+one of the application cannot keep a checkpoint from a copy, nor hide that a copy failed; `ChainVerifiedEvent` neither.
+The event is dispatched once the checkpoint is committed: when a listener fails, the provider throws a `DH\Auditor\Exception\CheckpointDispatchException`, which holds
 the stored checkpoint (`$checkpoint`) and the listener's exception (`getPrevious()`), so that the checkpoint can be
 published again.
 
