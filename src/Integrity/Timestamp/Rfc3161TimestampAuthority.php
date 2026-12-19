@@ -101,6 +101,12 @@ final readonly class Rfc3161TimestampAuthority implements TimestampAuthorityInte
             throw new TimestampException(\sprintf('The timestamp authority %s answered with a token for another request.', $this->getName()));
         }
 
+        // the policy asked for (a qualified one, say) is what the token is kept for: another one would never be asked
+        // for again
+        if (null !== $this->policy && $parsed->policy !== $this->policy) {
+            throw new TimestampException(\sprintf('The timestamp authority %s answered under the policy %s, not under the policy %s asked for.', $this->getName(), $parsed->policy, $this->policy));
+        }
+
         // a token whose signature is broken (on the way, or by the authority) would be kept as the timestamp of this
         // authority, and the checkpoint never timestamped by it again: refused, so that the next run asks again
         $timestamp = new Timestamp(Timestamp::RFC3161, $this->getName(), base64_encode($token));

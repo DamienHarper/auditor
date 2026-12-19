@@ -175,6 +175,25 @@ final class Rfc3161TimestampAuthorityTest extends TestCase
         $authority->timestamp(hash('sha256', 'checkpoint'));
     }
 
+    public function testATokenUnderAnotherPolicyThanTheOneAskedForFails(): void
+    {
+        if (!TestTsa::isAvailable()) {
+            $this->markTestSkipped('The openssl extension and command line tool are needed.');
+        }
+
+        // the authority answers the request without its policy: under its default one
+        $authority = $this->authority(static function (RequestInterface $request): ResponseInterface {
+            $inner = str_replace(Der::oid('1.2.3.4.5'), '', mb_substr((string) $request->getBody(), 2, null, '8bit'));
+
+            return new Response(200, [], TestTsa::respond("\x30".\chr(mb_strlen($inner, '8bit')).$inner));
+        }, policy: '1.2.3.4.5', name: 'Test TSA');
+
+        $this->expectException(TimestampException::class);
+        $this->expectExceptionMessage('The timestamp authority Test TSA answered under the policy 1.2.3.4.1, not under the policy 1.2.3.4.5 asked for.');
+
+        $authority->timestamp(hash('sha256', 'checkpoint'));
+    }
+
     public function testATokenOfAnotherRequestFails(): void
     {
         // a replayed answer: the token of another request, for another hash and nonce
