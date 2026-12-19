@@ -219,7 +219,7 @@ final readonly class NdjsonCheckpointLog implements CheckpointPublisherInterface
      *
      * @throws InvalidArgumentException when a line is not a checkpoint
      */
-    private function checkpoints($handle, LogPosition $position): \Generator
+    private function checkpoints(mixed $handle, LogPosition $position): \Generator
     {
         if ($position->offset > 0 && 0 !== fseek($handle, $position->offset)) {
             throw new InvalidArgumentException(\sprintf('The checkpoint log "%s" cannot be read.', $this->path));
