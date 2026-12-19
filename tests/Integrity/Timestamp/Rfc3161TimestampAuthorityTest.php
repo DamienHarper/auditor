@@ -88,6 +88,38 @@ final class Rfc3161TimestampAuthorityTest extends TestCase
         $authority->timestamp(hash('sha256', 'checkpoint'));
     }
 
+    public function testTheCredentialsOfTheUrlAreNotInTheMessages(): void
+    {
+        $url = 'https://key:s%40cret@tsa.example/tsr?api_key=token';
+        $authority = $this->authority(static fn (RequestInterface $request): never => throw new class('cURL error 7 for '.$request->getUri().' (user key, password s@cret)') extends \RuntimeException implements ClientExceptionInterface {}, url: $url);
+
+        try {
+            $authority->timestamp(hash('sha256', 'checkpoint'));
+            $this->fail('An unreachable authority must fail.');
+        } catch (TimestampException $timestampException) {
+            $this->assertSame('The timestamp authority https://tsa.example/tsr cannot be reached: cURL error 7 for https://***:***@tsa.example/tsr?*** (user ***, password ***)', $timestampException->getMessage());
+            $this->assertNull($timestampException->getPrevious(), 'The exception of the client, which names them, is left out.');
+        }
+
+        // a credential inside another: the longest first
+        try {
+            $this->authority(static fn (): never => throw new class('Refused for user xabx') extends \RuntimeException implements ClientExceptionInterface {}, url: 'https://xabx:ab@tsa.example/tsr')->timestamp(hash('sha256', 'checkpoint'));
+            $this->fail('An unreachable authority must fail.');
+        } catch (TimestampException $timestampException) {
+            $this->assertStringEndsWith('Refused for user ***', $timestampException->getMessage());
+        }
+
+        // without credentials (empty ones included), the exception of the client is kept
+        foreach (['https://tsa.example/tsr', 'https://:@tsa.example/tsr'] as $url) {
+            try {
+                $this->authority(static fn (): never => throw new class('Connection refused') extends \RuntimeException implements ClientExceptionInterface {}, url: $url)->timestamp(hash('sha256', 'checkpoint'));
+                $this->fail('An unreachable authority must fail.');
+            } catch (TimestampException $timestampException) {
+                $this->assertInstanceOf(ClientExceptionInterface::class, $timestampException->getPrevious(), $url);
+            }
+        }
+    }
+
     public function testAnHttpErrorFails(): void
     {
         $this->expectException(TimestampException::class);
@@ -194,7 +226,7 @@ final class Rfc3161TimestampAuthorityTest extends TestCase
      * @param \Closure(RequestInterface): ResponseInterface $handler
      * @param array<string, string>                         $headers
      */
-    private function authority(\Closure $handler, ?string $policy = null, ?string $name = null, array $headers = []): Rfc3161TimestampAuthority
+    private function authority(\Closure $handler, ?string $policy = null, ?string $name = null, array $headers = [], string $url = 'https://tsa.example/tsr'): Rfc3161TimestampAuthority
     {
         $factory = new Psr17Factory();
         $client = new class($handler, $this->requests) implements ClientInterface {
@@ -212,6 +244,6 @@ final class Rfc3161TimestampAuthorityTest extends TestCase
             }
         };
 
-        return new Rfc3161TimestampAuthority('https://tsa.example/tsr', $client, $factory, $factory, $policy, $name, $headers);
+        return new Rfc3161TimestampAuthority($url, $client, $factory, $factory, $policy, $name, $headers);
     }
 }

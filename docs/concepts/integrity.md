@@ -201,6 +201,9 @@ use DH\Auditor\Integrity\Timestamp\Rfc3161TimestampAuthority;
 $authority = new Rfc3161TimestampAuthority('https://freetsa.org/tsr', $client, $requestFactory, $streamFactory);
 ```
 
+The credentials of a URL (`https://user:password@…`, a query string holding a key) are left out of the name stored
+with each timestamp and of the error messages, which end up in the logs.
+
 ## 📌 Anchored copy
 
 Everything else lives in the database: someone who can write to it can delete the last checkpoints, then rewrite the

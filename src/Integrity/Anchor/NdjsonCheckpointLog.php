@@ -33,14 +33,29 @@ final readonly class NdjsonCheckpointLog implements CheckpointPublisherInterface
     {
         $line = json_encode(['id' => $checkpoint->id, ...$checkpoint->toRow()], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)."\n";
 
-        if (!$this->exists()) {
-            throw new \RuntimeException(\sprintf('The checkpoint log "%s" does not exist: create it empty once, when the copy is set up (a copy that was deleted is not written again from the database).', $this->path));
+        $missing = \sprintf('The checkpoint log "%s" does not exist: create it empty once, when the copy is set up (a copy that was deleted is not written again from the database).', $this->path);
+        clearstatcache(true, $this->path);
+        $before = $this->exists() ? @stat($this->path) : false;
+        if (false === $before) {
+            throw new \RuntimeException($missing);
         }
 
-        // appended to (an append-only file accepts nothing else)
+        // appended to (an append-only file accepts nothing else), which creates a file that does not exist
         $handle = @fopen($this->path, 'a');
         if (false === $handle) {
             throw new \RuntimeException(\sprintf('The checkpoint log "%s" cannot be opened for writing.', $this->path));
+        }
+
+        // deleted since: the file this opening created is taken away, so that an empty copy does not pass for the
+        // copy that was deleted
+        $opened = fstat($handle);
+        if (\is_array($opened) && ($opened['ino'] !== $before['ino'] || $opened['dev'] !== $before['dev'])) {
+            fclose($handle);
+            if (0 === $opened['size']) {
+                @unlink($this->path);
+            }
+
+            throw new \RuntimeException($missing);
         }
 
         try {

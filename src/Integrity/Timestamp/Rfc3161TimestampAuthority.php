@@ -76,7 +76,12 @@ final readonly class Rfc3161TimestampAuthority implements TimestampAuthorityInte
         try {
             $response = $this->client->sendRequest($request);
         } catch (ClientExceptionInterface $clientException) {
-            throw new TimestampException(\sprintf('The timestamp authority %s cannot be reached: %s', $this->getName(), $clientException->getMessage()), 0, $clientException);
+            // the message of a client names the URL: without its credentials, which the logs must not hold (nor the
+            // exception of the client, then)
+            $secrets = $this->secrets();
+            $message = [] === $secrets ? $clientException->getMessage() : str_replace($secrets, '***', $clientException->getMessage());
+
+            throw new TimestampException(\sprintf('The timestamp authority %s cannot be reached: %s', $this->getName(), $message), 0, [] === $secrets ? $clientException : null);
         }
 
         if (200 !== $response->getStatusCode()) {
@@ -102,6 +107,31 @@ final readonly class Rfc3161TimestampAuthority implements TimestampAuthorityInte
         }
 
         return $timestamp;
+    }
+
+    /**
+     * The credentials of the URL (password, user, query string), the longest first.
+     *
+     * @return list<string>
+     */
+    private function secrets(): array
+    {
+        $parts = parse_url($this->url);
+        if (!\is_array($parts)) {
+            return [];
+        }
+
+        $secrets = [];
+        foreach (['query', 'pass', 'user'] as $part) {
+            if (isset($parts[$part]) && '' !== $parts[$part]) {
+                $secrets[] = $parts[$part];
+                $secrets[] = rawurldecode($parts[$part]);
+            }
+        }
+
+        usort($secrets, static fn (string $a, string $b): int => mb_strlen($b) <=> mb_strlen($a));
+
+        return $secrets;
     }
 
     /**

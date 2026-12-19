@@ -178,4 +178,71 @@ final class NdjsonCheckpointLogTest extends TestCase
             stream_wrapper_unregister(ShortWriteStream::SCHEME);
         }
     }
+
+    public function testAFileDeletedBeforeItIsOpenedIsNotCreatedAgain(): void
+    {
+        stream_wrapper_register(ShortWriteStream::SCHEME, ShortWriteStream::class);
+        ShortWriteStream::$recreated = true;
+        ShortWriteStream::$unlinked = false;
+
+        try {
+            new NdjsonCheckpointLog(ShortWriteStream::SCHEME.'://log')->publish(new Checkpoint('post_audit', CheckpointKind::Seal, 1, EntryHasher::GENESIS, null, new \DateTimeImmutable()));
+            $this->fail('A checkpoint must not be appended to a file created by its opening.');
+        } catch (\RuntimeException $runtimeException) {
+            $this->assertStringContainsString('does not exist: create it empty once', $runtimeException->getMessage());
+            $this->assertSame('', ShortWriteStream::$written, 'Nothing is written.');
+            $this->assertTrue(ShortWriteStream::$unlinked, 'The file created by the opening is taken away.');
+        } finally {
+            ShortWriteStream::$recreated = false;
+            stream_wrapper_unregister(ShortWriteStream::SCHEME);
+        }
+
+        // another file, on another device, that another process wrote to meanwhile: not taken away
+        stream_wrapper_register(ShortWriteStream::SCHEME, ShortWriteStream::class);
+        ShortWriteStream::$otherDevice = true;
+        ShortWriteStream::$initial = '{"id":1}'."\n";
+        ShortWriteStream::$unlinked = false;
+
+        try {
+            new NdjsonCheckpointLog(ShortWriteStream::SCHEME.'://log')->publish(new Checkpoint('post_audit', CheckpointKind::Seal, 1, EntryHasher::GENESIS, null, new \DateTimeImmutable()));
+            $this->fail('A checkpoint must not be appended to another file.');
+        } catch (\RuntimeException $runtimeException) {
+            $this->assertStringContainsString('does not exist: create it empty once', $runtimeException->getMessage());
+            $this->assertSame('{"id":1}'."\n", ShortWriteStream::$written, 'Nothing is written.');
+            $this->assertFalse(ShortWriteStream::$unlinked, 'A file that holds something is left.');
+        } finally {
+            ShortWriteStream::$otherDevice = false;
+            ShortWriteStream::$initial = '';
+            stream_wrapper_unregister(ShortWriteStream::SCHEME);
+        }
+
+        // the same file: written
+        stream_wrapper_register(ShortWriteStream::SCHEME, ShortWriteStream::class);
+        ShortWriteStream::$unlinked = false;
+
+        try {
+            new NdjsonCheckpointLog(ShortWriteStream::SCHEME.'://log')->publish(new Checkpoint('post_audit', CheckpointKind::Seal, 1, EntryHasher::GENESIS, null, new \DateTimeImmutable()));
+            $this->fail('The stream takes 10 bytes only.');
+        } catch (\RuntimeException $runtimeException) {
+            $this->assertStringContainsString('cannot be written', $runtimeException->getMessage());
+            $this->assertFalse(ShortWriteStream::$unlinked);
+        } finally {
+            stream_wrapper_unregister(ShortWriteStream::SCHEME);
+        }
+    }
+
+    public function testAFileReplacedByAnotherProcessIsWritten(): void
+    {
+        touch($this->path);
+        $log = new NdjsonCheckpointLog($this->path);
+        $this->assertTrue($log->exists());
+        // replaced by another process (a rotation): what this one read of it is stale
+        $other = $this->path.'.new';
+        touch($other);
+        shell_exec(\sprintf('mv %s %s', escapeshellarg($other), escapeshellarg($this->path)));
+
+        $log->publish(new Checkpoint('post_audit', CheckpointKind::Seal, 1, EntryHasher::GENESIS, null, new \DateTimeImmutable(), id: 1));
+
+        $this->assertCount(1, $log->read());
+    }
 }

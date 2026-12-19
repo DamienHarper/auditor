@@ -18,13 +18,30 @@ final class ShortWriteStream
     public static bool $truncates = true;
 
     /**
+     * Whether the file is deleted between its stat and its opening (which creates another one).
+     */
+    public static bool $recreated = false;
+
+    public static bool $unlinked = false;
+
+    /**
+     * Whether the file opened is on another device (same inode number).
+     */
+    public static bool $otherDevice = false;
+
+    /**
+     * What the file holds when it is opened.
+     */
+    public static string $initial = '';
+
+    /**
      * @var resource
      */
     public $context;
 
     public function stream_open(string $path, string $mode): bool
     {
-        self::$written = '';
+        self::$written = self::$initial;
 
         return self::$opens;
     }
@@ -34,7 +51,14 @@ final class ShortWriteStream
      */
     public function url_stat(string $path, int $flags): array
     {
-        return ['mode' => 0o100_644, 'size' => 0];
+        return ['mode' => 0o100_644, 'size' => 0, 'ino' => 1, 'dev' => 1];
+    }
+
+    public function unlink(string $path): bool
+    {
+        self::$unlinked = true;
+
+        return true;
     }
 
     public function stream_truncate(int $size): bool
@@ -56,7 +80,7 @@ final class ShortWriteStream
      */
     public function stream_stat(): array
     {
-        return ['size' => mb_strlen(self::$written)];
+        return ['size' => mb_strlen(self::$written), 'ino' => self::$recreated ? 2 : 1, 'dev' => self::$otherDevice ? 2 : 1];
     }
 
     public function stream_write(string $data): int
