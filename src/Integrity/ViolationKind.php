@@ -105,10 +105,16 @@ enum ViolationKind: string
     case SupersededTimestamps = 'superseded_timestamps';
 
     /**
+     * Notice: the old entries of the table are being adopted (audit:integrity:adopt): those not chained yet are
+     * reported as unchained entries until the adoption is finished.
+     */
+    case AdoptionInProgress = 'adoption_in_progress';
+
+    /**
      * Whether this is a notice, which does not make the verification fail.
      */
     public function isNotice(): bool
     {
-        return \in_array($this, [self::UnverifiedCheckpoints, self::EntriesBeforeActivation, self::UnverifiedTimestamps, self::UnanchoredCheckpoints, self::SupersededTimestamps], true);
+        return \in_array($this, [self::UnverifiedCheckpoints, self::EntriesBeforeActivation, self::UnverifiedTimestamps, self::UnanchoredCheckpoints, self::SupersededTimestamps, self::AdoptionInProgress], true);
     }
 }

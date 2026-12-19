@@ -28,6 +28,13 @@ rewrite made before it goes unnoticed. The sooner you seal, the shorter that win
 No: the seals and the `prune` checkpoints name entries by their hash, which adoption would change. The old entries
 then stay out of the chain, reported as a notice. Adopt right after enabling integrity, or with `--seal`.
 
+### What if the adoption is interrupted?
+
+Run the command again: it goes on where it stopped, with the old entries the first run recorded. Meanwhile, no
+checkpoint can be written (seals, prunes and redactions are refused: they would name hashes that the adoption is
+changing), and `audit:verify` fails on the old entries not chained yet (`unchained_entry`) with the
+`adoption_in_progress` notice, which tells this state from a tampering.
+
 ### Which tables should I chain?
 
 Those whose history is evidence: payments, invoices, access rights, consent, regulated records. Leave out the

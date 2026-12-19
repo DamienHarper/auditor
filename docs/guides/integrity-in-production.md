@@ -75,7 +75,10 @@ bin/console audit:integrity:adopt --seal       # chain them, then seal right awa
 Adoption freezes the old entries as they are when it runs: it proves that they do not change afterwards, not that
 nobody changed them before. If that matters, keep a copy of the database taken before the adoption, and say so in
 your records. It runs by batches while the application writes, and links the entries chained since step 4 last,
-with the head of each table locked for a moment. See
+with the head of each table locked for a moment. Until it is finished, the scheduled seals are refused and a
+verification fails (`unchained_entry`, with the `adoption_in_progress` notice): adopt before scheduling them, and
+run the command again if it was interrupted. A table still holding entries of an old schema (Doctrine provider 1.x)
+is refused: migrate them first (`audit:schema:migrate --force --convert-all`). See
 [Adopting existing entries](../concepts/integrity.md#-adopting-existing-entries).
 
 ## ✍️ 6. Seal on a schedule

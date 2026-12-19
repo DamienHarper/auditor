@@ -219,9 +219,14 @@ chain from its first entry:
 - it **freezes** those entries as they are when it runs: it proves that they did not change afterwards, not that they
   were not changed before;
 - it is refused once the table has a checkpoint: the hashes it changes would no longer match;
+- the entries chained since the activation are checked first: a broken chain is refused, not laundered;
+- the adoption is recorded with the head of the table (the last old entry) before anything is chained: until it is
+  finished, no checkpoint can be written, and a verification fails (`unchained_entry`) with the
+  `adoption_in_progress` notice;
 - the old entries are chained by batches, one transaction each, while the application keeps writing; an interrupted
-  run goes on where it stopped. The entries chained since the activation are then checked and linked again with the
-  head of the table locked: a broken chain is refused, not laundered.
+  run goes on where it stopped. The entries chained since the activation are then checked again and linked with the
+  head of the table locked, and the adoption is cleared;
+- entries in a legacy format that a provider would still convert are refused: convert them first.
 
 Run it right after enabling integrity, then seal (`--seal`, or the next scheduled `audit:checkpoint`).
 
