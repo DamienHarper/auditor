@@ -78,6 +78,12 @@ enum ViolationKind: string
     case AnchorMismatch = 'anchor_mismatch';
 
     /**
+     * The copy kept outside the database (the anchor) cannot be read, or does not exist although the table has
+     * checkpoints: the table was verified without it.
+     */
+    case AnchorUnavailable = 'anchor_unavailable';
+
+    /**
      * Notice: no verify key is configured, the signatures of the checkpoints were not checked.
      */
     case UnverifiedCheckpoints = 'unverified_checkpoints';

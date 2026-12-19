@@ -158,6 +158,8 @@ your hosting. See [Compliance](../compliance.md).
    - `head_mismatch`: entries at the end of the chain were deleted;
    - `unchained_entry`: an entry was written around the chain (integrity off for a while, or by hand);
    - `checkpoint_mismatch`, `broken_checkpoint_chain`, `anchor_mismatch`: checkpoints were changed or deleted;
+   - `anchor_unavailable`: the anchored copy cannot be read, or does not exist although the table has checkpoints (it
+     was deleted, or never published): the table was verified without it;
    - `invalid_signature`, `unknown_key`, `unsupported_algorithm`, `unsigned_checkpoint`: a checkpoint is not signed
      by a known key (or the verify keys are incomplete);
    - `invalid_timestamp`, `untrusted_timestamp`: a timestamp does not match, or its certificate cannot be trusted (an

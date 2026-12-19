@@ -118,6 +118,10 @@ it:
 bin/console audit:verify --anchor=/mnt/worm/audit-checkpoints.ndjson
 ```
 
+The first checkpoint published creates the file. On tables sealed before the copy was configured, create it empty
+(`touch`): the next scheduled seal appends their checkpoints, and the verification fails with `anchor_unavailable`
+until it exists.
+
 The copy holds checkpoints, not entries. To keep the entries themselves outside the application (a SIEM, a log
 collector), listen to `LifecycleEvent` or run `audit:export` on a schedule. See
 [Anchored copy](../concepts/integrity.md#-anchored-copy).

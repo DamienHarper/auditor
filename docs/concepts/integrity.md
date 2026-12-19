@@ -212,9 +212,11 @@ file as evidence and publish to a new one.
 
 A checkpoint whose publication failed is appended to the file by the next scheduled seal of auditor-bundle and
 auditor-laravel (`NdjsonCheckpointLog::publishMissing()`), never to a file that does not exist: a copy that was
-deleted is not written again from the database, whose checkpoints may have been deleted too. A verification against
-a copy that does not exist yet passes for the tables without checkpoint, and fails for the others; one against a
-copy that cannot be read still verifies the tables, without the copy, and fails.
+deleted is not written again from the database, whose checkpoints may have been deleted too (to anchor the
+checkpoints of tables sealed before the copy was configured, create the file empty: the next seal appends them). A
+verification against a copy that does not exist yet passes for the tables without checkpoint, and reports
+`anchor_unavailable` for the others; one against a copy that cannot be read still verifies the tables, without the
+copy, and reports `anchor_unavailable` for each of them. Both fail the verification.
 
 ## 📥 Adopting existing entries
 
