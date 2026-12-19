@@ -50,7 +50,7 @@ final class ShortWriteStream
      */
     public $context;
 
-    public function stream_open(string $path, string $mode): bool
+    public function stream_open(): bool
     {
         self::$written = self::$initial;
 
@@ -60,12 +60,12 @@ final class ShortWriteStream
     /**
      * @return array<string, int>
      */
-    public function url_stat(string $path, int $flags): array
+    public function url_stat(): array
     {
         return ['mode' => 0o100_644, 'size' => 0, 'ino' => 1, 'dev' => 1];
     }
 
-    public function unlink(string $path): bool
+    public function unlink(): bool
     {
         self::$unlinked = true;
 
@@ -81,7 +81,7 @@ final class ShortWriteStream
         return self::$truncates;
     }
 
-    public function stream_lock(int $operation): bool
+    public function stream_lock(): bool
     {
         return true;
     }
@@ -111,6 +111,4 @@ final class ShortWriteStream
     {
         return true;
     }
-
-    public function stream_close(): void {}
 }

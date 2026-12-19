@@ -137,7 +137,7 @@ final class NdjsonCheckpointLogTest extends TestCase
         file_put_contents($this->path, '');
         $this->assertSame([$first, $second], $log->publishMissing([$first, $second]));
         $replaced = $this->path.'.new';
-        file_put_contents($replaced, (string) json_encode(['id' => $first->id, ...$first->toRow()], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)."\n");
+        file_put_contents($replaced, json_encode(['id' => $first->id, ...$first->toRow()], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)."\n");
         rename($replaced, $this->path);
         $this->assertSame([$second, $third], $log->publishMissing([$first, $second, $third]));
         $this->assertSame([1, 2, 3], array_map(static fn (Checkpoint $checkpoint): ?int => $checkpoint->id, $log->read()));

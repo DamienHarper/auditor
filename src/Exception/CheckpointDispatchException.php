@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace DH\Auditor\Exception;
 
 use DH\Auditor\Integrity\Checkpoint;
+use DH\Auditor\Tests\Exception\CheckpointDispatchExceptionTest;
 
 /**
  * Thrown by a provider when a listener of CheckpointCreatedEvent fails: the checkpoint is stored (its transaction is
  * committed), only its publication failed. The listener's exception is the previous one.
+ *
+ * @see CheckpointDispatchExceptionTest
  */
 final class CheckpointDispatchException extends \RuntimeException
 {

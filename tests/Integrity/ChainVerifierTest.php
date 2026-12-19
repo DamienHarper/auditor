@@ -720,9 +720,9 @@ final class ChainVerifierTest extends TestCase
     /**
      * @param list<array{ViolationKind, ?int}> $expected kind and entry id of each violation, in order
      */
-    private function assertFindings(array $expected, IntegrityReport $report): void
+    private function assertFindings(array $expected, IntegrityReport $report, string $message = ''): void
     {
-        $this->assertFalse($report->isValid());
-        $this->assertSame($expected, array_map(static fn (Violation $violation): array => [$violation->kind, $violation->entryId], $report->getViolations()));
+        $this->assertFalse($report->isValid(), $message);
+        $this->assertSame($expected, array_map(static fn (Violation $violation): array => [$violation->kind, $violation->entryId], $report->getViolations()), $message);
     }
 }

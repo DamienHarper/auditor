@@ -6,6 +6,7 @@ namespace DH\Auditor\Attribute;
 
 use DH\Auditor\Exception\InvalidArgumentException;
 use DH\Auditor\Model\RetentionPolicy;
+use DH\Auditor\Tests\Attribute\AuditableTest;
 
 /**
  * Marks an entity as auditable.
@@ -13,6 +14,8 @@ use DH\Auditor\Model\RetentionPolicy;
  * $maxAge (ISO 8601 duration, e.g. "P1Y") and $maxEntries (positive integer) define an optional
  * per-entity retention policy, applied by providers that support pruning audit entries.
  * Both default to null: no retention policy, nothing is ever deleted on account of this attribute.
+ *
+ * @see AuditableTest
  */
 #[\Attribute(\Attribute::TARGET_CLASS)]
 class Auditable
