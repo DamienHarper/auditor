@@ -586,6 +586,26 @@ final class EntryTest extends TestCase
         $this->assertFalse($entry->isDeepDiff('title'));
     }
 
+    public function testOnlyTheColumnsOfTheAuditTablesAreRead(): void
+    {
+        // columns added to a table, named after fields of the entry: they cannot change it
+        $entry = Entry::fromArray([
+            'id' => 1,
+            'schema_version' => 2,
+            'type' => 'update',
+            'object_id' => '1',
+            'blame' => '{"username":"john"}',
+            'blame_raw' => '{"username":"alice"}',
+            'entity_class' => 'App\Forged',
+            'root_path' => 'blog',
+            'schemaVersion' => 1,
+        ]);
+
+        $this->assertSame('john', $entry->username);
+        $this->assertNull($entry->entity);
+        $this->assertSame(2, $entry->schemaVersion);
+    }
+
     public function testEntityAndRootPath(): void
     {
         $entry = Entry::fromArray(['id' => 1, 'type' => 'update', 'object_id' => '1', 'entity' => 'App\Post', 'root_path' => 'blog']);

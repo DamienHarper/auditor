@@ -11,6 +11,12 @@ use DH\Auditor\Tests\Model\EntryTest;
  */
 final class Entry
 {
+    /**
+     * Columns of a row that fromArray() reads as they are, besides blame, schema_version, the legacy columns of the
+     * schema v1 and the entity and root_path added by the readers.
+     */
+    private const array COLUMNS = ['id', 'type', 'object_id', 'discriminator', 'transaction_id', 'diffs', 'extra_data', 'blame_id', 'created_at'];
+
     public private(set) ?int $id = null;
 
     public private(set) int $schemaVersion = 1;
@@ -358,7 +364,9 @@ final class Entry
             }
 
             // The FQCN of the audited entity and the audit root path are not columns of the audit tables: readers of
-            // several tables add them to the row.
+            // several tables add them to the row, from the table they read. They are no part of the entry, so not of
+            // its hash: a reader that selects every column of a table to which a column of one of these names was
+            // added must set them after it (EntryHasher covers the columns of the audit tables only).
             if ('entity' === $key) {
                 $entry->entity_class = \is_string($value) && '' !== $value ? $value : null;
 
@@ -371,8 +379,9 @@ final class Entry
                 continue;
             }
 
-            // the caches of decoded columns are not columns
-            if ('decoded' !== $key && 'sortedDiffs' !== $key && property_exists($entry, $key)) {
+            // the columns of the audit tables only: another column (one added to a table, say) cannot set a field
+            // that the hash of the integrity chain does not cover
+            if (\in_array($key, self::COLUMNS, true)) {
                 $entry->{$key} = 'id' === $key ? (int) $value : $value;
             }
         }
