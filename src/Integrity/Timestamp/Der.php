@@ -222,12 +222,12 @@ final class Der
     {
         $length = mb_strlen($content, '8bit');
         if ($length < 0x80) {
-            return \chr($tag).\chr($length).$content;
+            return \chr($tag & 0xFF).\chr($length).$content;
         }
 
         $bytes = mb_ltrim(pack('N', $length), "\0", '8bit');
 
-        return \chr($tag).\chr(0x80 | mb_strlen($bytes, '8bit')).$bytes.$content;
+        return \chr($tag & 0xFF).\chr(0x80 | (mb_strlen($bytes, '8bit') & 0x7F)).$bytes.$content;
     }
 
     private static function base128(int $value): string
