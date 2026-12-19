@@ -25,7 +25,8 @@ final readonly class Rfc3161TimestampAuthority implements TimestampAuthorityInte
     /**
      * @param string                $url     URL of the authority
      * @param null|string           $policy  policy to ask for (object identifier), null for the default one
-     * @param null|string           $name    name stored with the timestamps, the URL by default
+     * @param null|string           $name    name stored with the timestamps, the URL (without its credentials) by
+     *                                       default
      * @param array<string, string> $headers additional HTTP headers (an authorization, for a paid authority)
      */
     public function __construct(
@@ -38,9 +39,22 @@ final readonly class Rfc3161TimestampAuthority implements TimestampAuthorityInte
         private array $headers = [],
     ) {}
 
+    /**
+     * The name, or the URL without its credentials (user, password, query string): the name is stored with each
+     * timestamp and shown in the messages.
+     */
     public function getName(): string
     {
-        return $this->name ?? $this->url;
+        if (null !== $this->name) {
+            return $this->name;
+        }
+
+        $parts = parse_url($this->url);
+        if (!\is_array($parts) || !isset($parts['scheme'], $parts['host'])) {
+            return $this->url;
+        }
+
+        return $parts['scheme'].'://'.$parts['host'].(isset($parts['port']) ? ':'.$parts['port'] : '').($parts['path'] ?? '');
     }
 
     public function timestamp(string $hash): Timestamp

@@ -35,7 +35,25 @@ final readonly class NdjsonCheckpointLog implements CheckpointPublisherInterface
         }
 
         try {
-            if (!flock($handle, LOCK_EX) || false === fwrite($handle, $line) || !fflush($handle)) {
+            if (!flock($handle, LOCK_EX)) {
+                throw new \RuntimeException(\sprintf('The checkpoint log "%s" cannot be locked.', $this->path));
+            }
+
+            // the end of a line that a failed write left: the line of this checkpoint starts on a line of its own
+            $stat = fstat($handle);
+            if (\is_array($stat) && $stat['size'] > 0 && "\n" !== self::lastByte($this->path)) {
+                $line = "\n".$line;
+            }
+
+            // every byte, or a failure: a short write (a full disk) must not pass for a published checkpoint
+            for ($written = 0, $length = mb_strlen($line, '8bit'); $written < $length; $written += $bytes) {
+                $bytes = fwrite($handle, mb_substr($line, $written, null, '8bit'));
+                if (false === $bytes || 0 === $bytes) {
+                    throw new \RuntimeException(\sprintf('The checkpoint log "%s" cannot be written.', $this->path));
+                }
+            }
+
+            if (!fflush($handle)) {
                 throw new \RuntimeException(\sprintf('The checkpoint log "%s" cannot be written.', $this->path));
             }
         } finally {
@@ -62,6 +80,11 @@ final readonly class NdjsonCheckpointLog implements CheckpointPublisherInterface
         $number = 0;
 
         try {
+            // a checkpoint being appended is read once it is written whole
+            if (!flock($handle, LOCK_SH)) {
+                throw new InvalidArgumentException(\sprintf('The checkpoint log "%s" cannot be locked.', $this->path));
+            }
+
             while (false !== ($line = fgets($handle))) {
                 ++$number;
                 if ('' === mb_trim($line)) {
@@ -70,7 +93,7 @@ final readonly class NdjsonCheckpointLog implements CheckpointPublisherInterface
 
                 $row = json_decode($line, true);
                 if (!\is_array($row)) {
-                    throw new InvalidArgumentException(\sprintf('Line %d of the checkpoint log "%s" is not JSON.', $number, $this->path));
+                    throw new InvalidArgumentException(\sprintf('Line %d of the checkpoint log "%s" is not JSON: it was changed, or a write failed. Keep the file as evidence, and publish to a new one.', $number, $this->path));
                 }
 
                 try {
@@ -81,9 +104,24 @@ final readonly class NdjsonCheckpointLog implements CheckpointPublisherInterface
                 }
             }
         } finally {
+            flock($handle, LOCK_UN);
             fclose($handle);
         }
 
         return $checkpoints;
+    }
+
+    private static function lastByte(string $path): ?string
+    {
+        $handle = @fopen($path, 'r');
+        if (false === $handle) {
+            return null;
+        }
+
+        try {
+            return 0 === fseek($handle, -1, SEEK_END) && false !== ($byte = fread($handle, 1)) ? $byte : null;
+        } finally {
+            fclose($handle);
+        }
     }
 }

@@ -221,6 +221,7 @@ final readonly class ChainVerifier
     private function checkTimestamps(IntegrityReport $report, string $auditTable, array $checkpoints): void
     {
         $unverified = 0;
+        $superseded = 0;
         foreach ($checkpoints as $checkpoint) {
             if ([] === $checkpoint->timestamps || mb_strtolower($checkpoint->auditTable) !== mb_strtolower($auditTable)) {
                 continue;
@@ -233,16 +234,19 @@ final readonly class ChainVerifier
             }
 
             $valid = false;
+            $untrusted = [];
             foreach ($checkpoint->timestamps as $timestamp) {
                 $violation = match ($this->timestampVerifier->verify($timestamp, $checkpoint->hash())) {
                     TimestampStatus::Valid => null,
                     TimestampStatus::Invalid => new Violation(ViolationKind::InvalidTimestamp, \sprintf('The timestamp of checkpoint #%s by %s is invalid: the timestamp or the checkpoint was modified.', $checkpoint->id ?? '?', $timestamp->authority), checkpointId: $checkpoint->id),
-                    TimestampStatus::Untrusted => new Violation(ViolationKind::UntrustedTimestamp, \sprintf('The timestamp of checkpoint #%s by %s is not signed by a trusted time-stamping certificate (or the certificate has expired).', $checkpoint->id ?? '?', $timestamp->authority), checkpointId: $checkpoint->id),
+                    TimestampStatus::Untrusted => new Violation(ViolationKind::UntrustedTimestamp, \sprintf('The timestamp of checkpoint #%s by %s is not signed by a trusted time-stamping certificate (or the certificate has expired, or is missing).', $checkpoint->id ?? '?', $timestamp->authority), checkpointId: $checkpoint->id),
                     TimestampStatus::Unverified, TimestampStatus::UnsupportedType => false,
                 };
 
                 if (false === $violation) {
                     ++$unverified;
+                } elseif ($violation instanceof Violation && ViolationKind::UntrustedTimestamp === $violation->kind) {
+                    $untrusted[] = $violation;
                 } elseif ($violation instanceof Violation) {
                     $report->add($violation);
                 } else {
@@ -255,8 +259,20 @@ final readonly class ChainVerifier
             }
 
             if ($valid) {
+                // proven by another timestamp: an authority whose certificate has expired since is no violation
                 ++$report->timestampedCheckpoints;
+                $superseded += \count($untrusted);
+
+                continue;
             }
+
+            foreach ($untrusted as $violation) {
+                $report->add($violation);
+            }
+        }
+
+        if ($superseded > 0) {
+            $report->add(new Violation(ViolationKind::SupersededTimestamps, \sprintf('%d timestamps are not signed by a trusted certificate (expired, most of the time), on checkpoints that another timestamp proves.', $superseded)));
         }
 
         if ($unverified > 0) {
@@ -281,7 +297,7 @@ final readonly class ChainVerifier
             }
         }
 
-        $lastAnchoredId = null;
+        $matched = [];
         foreach ($anchored as $copy) {
             if (mb_strtolower($copy->auditTable) !== mb_strtolower($auditTable)) {
                 continue;
@@ -294,11 +310,16 @@ final readonly class ChainVerifier
                 continue;
             }
 
-            ++$report->anchoredCheckpoints;
-            $lastAnchoredId = max($lastAnchoredId ?? 0, $copy->id ?? 0);
+            // a checkpoint published twice is counted once
+            if (!isset($matched[$copy->id ?? $copy->hash()])) {
+                ++$report->anchoredCheckpoints;
+            }
+
+            $matched[$copy->id ?? $copy->hash()] = true;
         }
 
-        $unanchored = \count(array_filter($stored, static fn (Checkpoint $checkpoint): bool => null === $lastAnchoredId || ($checkpoint->id ?? 0) > $lastAnchoredId));
+        // every stored checkpoint missing from the copy: the last ones, and one whose publication failed
+        $unanchored = \count(array_diff_key($stored, $matched));
         if ($unanchored > 0) {
             $report->add(new Violation(ViolationKind::UnanchoredCheckpoints, \sprintf('%d checkpoints are not in the anchored copy: written after it, or not published.', $unanchored)));
         }

@@ -94,6 +94,50 @@ final class TimestampVerifierTest extends TestCase
         $this->assertSame(TimestampStatus::Untrusted, new TimestampVerifier([TestTsa::DIRECTORY.'/other-root.crt'], $intermediate)->verify($timestamp, $this->hash));
     }
 
+    public function testTheCertificatesOfTheTokenBuildTheChain(): void
+    {
+        // a token that carries the intermediate certificate: nothing to configure but the root
+        $timestamp = new Timestamp(Timestamp::RFC3161, 'test', base64_encode(TestTsa::token($this->hash, 'chained-tsa', chain: true)));
+
+        $this->assertCount(2, TimestampVerifier::read($timestamp)?->certificates ?? []);
+        $this->assertSame(TimestampStatus::Valid, new TimestampVerifier([TestTsa::DIRECTORY.'/root.crt'])->verify($timestamp, $this->hash));
+        $this->assertSame(TimestampStatus::Untrusted, new TimestampVerifier([TestTsa::DIRECTORY.'/other-root.crt'])->verify($timestamp, $this->hash));
+    }
+
+    public function testATokenWithoutTheCertificateOfItsAuthority(): void
+    {
+        $timestamp = new Timestamp(Timestamp::RFC3161, 'test', base64_encode(TestTsa::token($this->hash, certificate: false)));
+        $root = [TestTsa::DIRECTORY.'/root.crt'];
+
+        $this->assertSame([], TimestampVerifier::read($timestamp)?->certificates);
+        // the certificate of the authority, configured
+        $this->assertSame(TimestampStatus::Valid, new TimestampVerifier($root, [TestTsa::DIRECTORY.'/tsa.crt'])->verify($timestamp, $this->hash));
+        // not found: the token cannot be checked, which proves no change
+        $this->assertSame(TimestampStatus::Untrusted, new TimestampVerifier($root)->verify($timestamp, $this->hash));
+        $this->assertSame(TimestampStatus::Unverified, new TimestampVerifier()->verify($timestamp, $this->hash));
+        // another certificate is not the signer: still not found
+        $this->assertSame(TimestampStatus::Untrusted, new TimestampVerifier($root, [TestTsa::DIRECTORY.'/plain.crt'])->verify($timestamp, $this->hash));
+        // found, but the token was changed
+        $der = (string) base64_decode($timestamp->token, true);
+        $der[mb_strlen($der, '8bit') - 1] = \chr(\ord($der[mb_strlen($der, '8bit') - 1]) ^ 0x01);
+        $this->assertSame(TimestampStatus::Invalid, new TimestampVerifier($root, [TestTsa::DIRECTORY.'/tsa.crt'])->verify(new Timestamp(Timestamp::RFC3161, 'test', base64_encode($der)), $this->hash));
+    }
+
+    public function testTheErrorsLeftByAnotherUseOfOpenSslAreNotRead(): void
+    {
+        // a verification elsewhere that could not find its signer leaves its errors behind
+        $input = tempnam(sys_get_temp_dir(), 'dh_tsr');
+        \assert(\is_string($input));
+        file_put_contents($input, TestTsa::token($this->hash, certificate: false));
+        $this->assertFalse(openssl_cms_verify($input, OPENSSL_CMS_NOVERIFY | OPENSSL_CMS_BINARY, null, [], null, null, null, null, OPENSSL_ENCODING_DER));
+        unlink($input);
+
+        // a token whose signature was changed: invalid, not a missing signer
+        $der = (string) base64_decode($this->timestamp->token, true);
+        $der[mb_strlen($der, '8bit') - 1] = \chr(\ord($der[mb_strlen($der, '8bit') - 1]) ^ 0x01);
+        $this->assertSame(TimestampStatus::Invalid, new TimestampVerifier([TestTsa::DIRECTORY.'/root.crt'])->verify(new Timestamp(Timestamp::RFC3161, 'test', base64_encode($der)), $this->hash));
+    }
+
     public function testATokenSignedByACertificateThatIsNotATimeStampingOneIsUntrusted(): void
     {
         // a valid CMS signature, by a certificate of the trusted root, that has no time-stamping usage

@@ -66,8 +66,8 @@ enum ViolationKind: string
     case InvalidTimestamp = 'invalid_timestamp';
 
     /**
-     * A timestamp of a checkpoint is signed by a certificate that does not chain to a trusted one (or has expired since),
-     * or that is not a time-stamping certificate.
+     * A timestamp of a checkpoint is signed by a certificate that does not chain to a trusted one (or has expired since,
+     * or cannot be found), or that is not a time-stamping certificate; and no other timestamp proves the checkpoint.
      */
     case UntrustedTimestamp = 'untrusted_timestamp';
 
@@ -94,15 +94,21 @@ enum ViolationKind: string
     case UnverifiedTimestamps = 'unverified_timestamps';
 
     /**
-     * Notice: checkpoints of the database are not in the anchored copy yet (written after it, or not published).
+     * Notice: checkpoints of the database are not in the anchored copy (written after it, or not published).
      */
     case UnanchoredCheckpoints = 'unanchored_checkpoints';
+
+    /**
+     * Notice: timestamps are not signed by a trusted certificate (it has expired, most of the time), on checkpoints
+     * that another valid timestamp proves.
+     */
+    case SupersededTimestamps = 'superseded_timestamps';
 
     /**
      * Whether this is a notice, which does not make the verification fail.
      */
     public function isNotice(): bool
     {
-        return \in_array($this, [self::UnverifiedCheckpoints, self::EntriesBeforeActivation, self::UnverifiedTimestamps, self::UnanchoredCheckpoints], true);
+        return \in_array($this, [self::UnverifiedCheckpoints, self::EntriesBeforeActivation, self::UnverifiedTimestamps, self::UnanchoredCheckpoints, self::SupersededTimestamps], true);
     }
 }

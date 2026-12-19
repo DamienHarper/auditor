@@ -79,7 +79,8 @@ a timestamped checkpoint.
 Any RFC 3161 authority protects against your own application: FreeTSA, or the free authority of a certificate vendor.
 When the date must have legal weight in the EU, use a **qualified** authority (eIDAS, article 41: its date is presumed
 accurate), listed on the [EU Trust List](https://eidas.ec.europa.eu/efda/tl-browser/); qualified authorities are paid
-services. Two authorities keep the checkpoints provable when the certificate of one expires.
+services. Two authorities keep the checkpoints provable when the certificate of one expires: its tokens are then the
+`superseded_timestamps` notice, not a violation.
 
 ### What happens when the timestamp authority is down?
 
@@ -151,7 +152,7 @@ your hosting. See [Compliance](../compliance.md).
    - `invalid_signature`, `unknown_key`, `unsupported_algorithm`, `unsigned_checkpoint`: a checkpoint is not signed
      by a known key (or the verify keys are incomplete);
    - `invalid_timestamp`, `untrusted_timestamp`: a timestamp does not match, or its certificate cannot be trusted (an
-     expired certificate gives the latter).
+     expired certificate gives the latter, unless another authority timestamped the checkpoint).
 4. **Rule out the expected causes**: a restored backup, a missing verify key after a rotation, a manual fix or an
    erasure that was not recorded, integrity turned off then on again, an expired certificate of a timestamp authority.
    Each leaves a trace in your records; write it down.

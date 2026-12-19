@@ -47,12 +47,13 @@ final class TestTsa
 
     /**
      * A time-stamp token (DER) of $hash, a hexadecimal SHA-256, signed with the certificate $signer of the Tsa/
-     * directory ("tsa" or "chained-tsa").
+     * directory ("tsa" or "chained-tsa"); without $certificate, the token does not carry it; with $chain, the token
+     * carries the intermediate certificate too.
      */
-    public static function token(string $hash, string $signer = 'tsa'): string
+    public static function token(string $hash, string $signer = 'tsa', bool $certificate = true, bool $chain = false): string
     {
-        $directory = self::workDirectory($signer);
-        self::run(['ts', '-query', '-digest', $hash, '-sha256', '-cert', '-out', $directory.'/request.tsq']);
+        $directory = self::workDirectory($signer, $chain);
+        self::run(['ts', '-query', '-digest', $hash, '-sha256', ...$certificate ? ['-cert'] : [], '-out', $directory.'/request.tsq']);
         self::run(['ts', '-reply', '-config', $directory.'/tsa.cnf', '-queryfile', $directory.'/request.tsq', '-token_out', '-out', $directory.'/token.der']);
 
         return (string) file_get_contents($directory.'/token.der');
@@ -72,7 +73,7 @@ final class TestTsa
         return (string) file_get_contents($directory.'/token.der');
     }
 
-    private static function workDirectory(string $signer = 'tsa'): string
+    private static function workDirectory(string $signer = 'tsa', bool $chain = false): string
     {
         $directory = sys_get_temp_dir().'/dh_auditor_tsa_'.getmypid();
         if (!is_dir($directory)) {
@@ -84,6 +85,7 @@ final class TestTsa
         }
 
         $fixtures = self::DIRECTORY;
+        $certs = $chain ? 'certs = '.$fixtures.'/intermediate.crt' : '';
         file_put_contents($directory.'/tsa.cnf', <<<CNF
             [ tsa ]
             default_tsa = tsa_config
@@ -102,6 +104,7 @@ final class TestTsa
             tsa_name = yes
             ess_cert_id_chain = no
             ess_cert_id_alg = sha256
+            {$certs}
             CNF);
 
         return $directory;

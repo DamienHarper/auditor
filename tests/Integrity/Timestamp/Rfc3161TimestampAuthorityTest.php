@@ -68,6 +68,16 @@ final class Rfc3161TimestampAuthorityTest extends TestCase
         $this->assertSame('1.2.3.4.5', TimestampVerifier::read($timestamp)?->policy);
     }
 
+    public function testTheNameByDefaultIsTheUrlWithoutItsCredentials(): void
+    {
+        $factory = new Psr17Factory();
+        $client = $this->createStub(ClientInterface::class);
+
+        $this->assertSame('https://tsa.example:8443/tsr', new Rfc3161TimestampAuthority('https://key:secret@tsa.example:8443/tsr?api_key=secret#x', $client, $factory, $factory)->getName());
+        $this->assertSame('http://tsa.example', new Rfc3161TimestampAuthority('http://tsa.example', $client, $factory, $factory)->getName());
+        $this->assertSame('not a url', new Rfc3161TimestampAuthority('not a url', $client, $factory, $factory)->getName());
+    }
+
     public function testAnUnreachableAuthorityFails(): void
     {
         $authority = $this->authority(static fn (): never => throw new class('Connection refused') extends \RuntimeException implements ClientExceptionInterface {});

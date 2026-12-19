@@ -30,6 +30,8 @@ final readonly class TimestampToken
      * @param string             $serialNumber  serial number of the token, in hexadecimal
      * @param \DateTimeImmutable $genTime       date of the token (UTC)
      * @param null|string        $nonce         nonce of the request, in hexadecimal
+     * @param list<string>       $certificates  the certificates the token carries (DER encoded): the signer, often
+     *                                          its chain
      */
     private function __construct(
         public string $der,
@@ -40,6 +42,7 @@ final readonly class TimestampToken
         public string $serialNumber,
         public \DateTimeImmutable $genTime,
         public ?string $nonce,
+        public array $certificates = [],
     ) {}
 
     /**
@@ -57,10 +60,20 @@ final readonly class TimestampToken
         Der::expect($contentInfo[1][0], Der::context(0));
         [, $signedData] = Der::readOne($contentInfo[1][1], Der::SEQUENCE);
 
-        // SignedData ::= SEQUENCE { version, digestAlgorithms SET, encapContentInfo SEQUENCE, … }
+        // SignedData ::= SEQUENCE { version, digestAlgorithms SET, encapContentInfo SEQUENCE, certificates [0] IMPLICIT SET OPTIONAL, … }
         $signedData = Der::children($signedData);
         if (\count($signedData) < 3) {
             throw new InvalidArgumentException('Truncated CMS SignedData.');
+        }
+
+        $certificates = [];
+        if (isset($signedData[3]) && Der::context(0) === $signedData[3][0]) {
+            foreach (Der::children($signedData[3][1]) as [$tag, , $encoding]) {
+                // a Certificate; the other choices (attribute certificates) are left out
+                if (Der::SEQUENCE === $tag) {
+                    $certificates[] = $encoding;
+                }
+            }
         }
 
         Der::expect($signedData[2][0], Der::SEQUENCE);
@@ -72,7 +85,7 @@ final readonly class TimestampToken
         Der::expect($encapsulated[1][0], Der::context(0));
         [, $tstInfo] = Der::readOne($encapsulated[1][1], Der::OCTET_STRING);
 
-        return self::fromTstInfo($der, $tstInfo);
+        return self::fromTstInfo($der, $tstInfo, $certificates);
     }
 
     /**
@@ -84,9 +97,11 @@ final readonly class TimestampToken
     }
 
     /**
+     * @param list<string> $certificates
+     *
      * @throws InvalidArgumentException
      */
-    private static function fromTstInfo(string $der, string $tstInfo): self
+    private static function fromTstInfo(string $der, string $tstInfo, array $certificates): self
     {
         // TSTInfo ::= SEQUENCE { version, policy, messageImprint, serialNumber, genTime, accuracy?, ordering?, nonce?, tsa [0]?, extensions [1]? }
         [, $content] = Der::readOne($tstInfo, Der::SEQUENCE);
@@ -127,6 +142,7 @@ final readonly class TimestampToken
             bin2hex(mb_ltrim($fields[3][1], "\0", '8bit')),
             self::date($fields[4][1]),
             $nonce,
+            $certificates,
         );
     }
 

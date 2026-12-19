@@ -10,6 +10,7 @@ use DH\Auditor\Integrity\Checkpoint;
 use DH\Auditor\Integrity\CheckpointKind;
 use DH\Auditor\Integrity\EntryHasher;
 use DH\Auditor\Integrity\Timestamp\Timestamp;
+use DH\Auditor\Tests\Fixtures\Integrity\ShortWriteStream;
 use PHPUnit\Framework\Attributes\Small;
 use PHPUnit\Framework\TestCase;
 
@@ -80,6 +81,34 @@ final class NdjsonCheckpointLogTest extends TestCase
         $this->expectExceptionMessage('Line 2 of the checkpoint log');
 
         new NdjsonCheckpointLog($this->path)->read();
+    }
+
+    public function testTheLineOfACheckpointStartsOnALineOfItsOwn(): void
+    {
+        // the end of a line that a failed write left
+        file_put_contents($this->path, '{"id":1,"audit_');
+        new NdjsonCheckpointLog($this->path)->publish(new Checkpoint('post_audit', CheckpointKind::Seal, 1, EntryHasher::GENESIS, null, new \DateTimeImmutable(), id: 2));
+
+        $lines = file($this->path, FILE_IGNORE_NEW_LINES);
+        $this->assertIsArray($lines);
+        $this->assertCount(2, $lines);
+        $this->assertSame('{"id":1,"audit_', $lines[0]);
+        $this->assertStringStartsWith('{"id":2,', $lines[1]);
+    }
+
+    public function testAShortWriteFails(): void
+    {
+        stream_wrapper_register(ShortWriteStream::SCHEME, ShortWriteStream::class);
+
+        try {
+            $this->expectException(\RuntimeException::class);
+            $this->expectExceptionMessage('cannot be written');
+
+            new NdjsonCheckpointLog(ShortWriteStream::SCHEME.'://log')->publish(new Checkpoint('post_audit', CheckpointKind::Seal, 1, EntryHasher::GENESIS, null, new \DateTimeImmutable()));
+        } finally {
+            $this->assertSame(10, mb_strlen(ShortWriteStream::$written), 'The first bytes were written.');
+            stream_wrapper_unregister(ShortWriteStream::SCHEME);
+        }
     }
 
     public function testAFileThatCannotBeWrittenFails(): void

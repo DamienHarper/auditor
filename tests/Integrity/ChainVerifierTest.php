@@ -386,6 +386,19 @@ final class ChainVerifierTest extends TestCase
         $this->assertFindings([[ViolationKind::InvalidTimestamp, null]], new ChainVerifier(timestampVerifier: new TimestampVerifier([TestTsa::DIRECTORY.'/root.crt']))->verify(self::TABLE, $entries, [$first, $copied]));
         $this->assertFindings([[ViolationKind::UntrustedTimestamp, null]], new ChainVerifier(timestampVerifier: new TimestampVerifier([TestTsa::DIRECTORY.'/other-root.crt']))->verify(self::TABLE, $entries, [$first, $second]));
 
+        // a second authority proves the checkpoint once the certificate of the first is no longer trusted: a notice
+        $untrusted = new Timestamp(Timestamp::RFC3161, 'expired', base64_encode(TestTsa::token($first->hash(), 'chained-tsa')));
+        $both = $first->withTimestamp($untrusted);
+        $report = new ChainVerifier(timestampVerifier: new TimestampVerifier([TestTsa::DIRECTORY.'/root.crt']))->verify(self::TABLE, $entries, [$both, $second]);
+        $this->assertTrue($report->isValid());
+        $this->assertSame(1, $report->timestampedCheckpoints);
+        $this->assertSame([ViolationKind::UnverifiedCheckpoints, ViolationKind::SupersededTimestamps], self::noticeKinds($report));
+        // alone, it fails the verification
+        $alone = self::checkpoint(CheckpointKind::Seal, 1, $entries[0]['hash'], null)->withId(1)->withTimestamp($untrusted);
+        $this->assertFindings([[ViolationKind::UntrustedTimestamp, null]], new ChainVerifier(timestampVerifier: new TimestampVerifier([TestTsa::DIRECTORY.'/root.crt']))->verify(self::TABLE, $entries, [$alone]));
+        // an invalid token is a violation, whatever the others
+        $this->assertFindings([[ViolationKind::InvalidTimestamp, null]], new ChainVerifier(timestampVerifier: new TimestampVerifier([TestTsa::DIRECTORY.'/root.crt']))->verify(self::TABLE, $entries, [$first, $copied->withTimestamp($second->withTimestamp(new Timestamp(Timestamp::RFC3161, 'tsa', base64_encode(TestTsa::token($second->hash()))))->timestamps[0])]));
+
         // without trusted certificate, or without timestamp verifier: a notice
         foreach ([new ChainVerifier(timestampVerifier: new TimestampVerifier()), new ChainVerifier()] as $verifier) {
             $report = $verifier->verify(self::TABLE, $entries, [$first, $second]);
@@ -433,6 +446,19 @@ final class ChainVerifierTest extends TestCase
         $report = new ChainVerifier()->verify(self::TABLE, $entries, [$first, $second, $third], anchored: [$first, $second]);
         $this->assertTrue($report->isValid());
         $this->assertSame([ViolationKind::UnverifiedCheckpoints, ViolationKind::UnanchoredCheckpoints], self::noticeKinds($report));
+
+        // a checkpoint whose publication failed, before one that was published: a notice
+        $report = new ChainVerifier()->verify(self::TABLE, $entries, [$first, $second, $third], anchored: [$first, $third]);
+        $this->assertTrue($report->isValid());
+        $this->assertSame(2, $report->anchoredCheckpoints);
+        $this->assertSame([ViolationKind::UnverifiedCheckpoints, ViolationKind::UnanchoredCheckpoints], self::noticeKinds($report));
+        $this->assertStringStartsWith('1 checkpoints', $report->getNotices()[1]->message);
+
+        // a checkpoint published twice is counted once
+        $report = new ChainVerifier()->verify(self::TABLE, $entries, [$first, $second, $third], anchored: [$first, $second, $second, $third]);
+        $this->assertTrue($report->isValid());
+        $this->assertSame(3, $report->anchoredCheckpoints);
+        $this->assertSame([ViolationKind::UnverifiedCheckpoints], self::noticeKinds($report));
 
         // the last checkpoints deleted from the database, and the chain rewritten after the first: only the copy knows
         $report = new ChainVerifier()->verify(self::TABLE, $entries, [$first], anchored: [$first, $second, $third]);

@@ -170,17 +170,21 @@ timestamp token of each checkpoint, right after sealing (`audit:checkpoint`):
   the signed payload: a checkpoint can be timestamped later, by several authorities, without being signed again;
 - the authorities are called outside any database transaction; one that fails is reported and called again by the
   next run, for every checkpoint it has not timestamped yet (the `prune` checkpoints of the retention included);
-- `audit:verify` checks each token: its CMS signature, the certificate chain up to the trusted root certificates, the
-  time-stamping usage of the certificate and the message imprint. It counts the timestamped checkpoints and gives the
-  date of the latest. A token that does not match is `invalid_timestamp`; one whose chain cannot be verified is
-  `untrusted_timestamp`; without trusted certificates (or `ext-openssl`), the tokens are reported as
-  `unverified_timestamps`, a notice.
+- `audit:verify` checks each token: its CMS signature, the certificate chain up to the trusted root certificates (built
+  with the certificates the token carries, then the untrusted certificates configured: intermediate certificates, or
+  the certificate of an authority that does not send it), the time-stamping usage of the certificate and the message
+  imprint. It counts the timestamped checkpoints and gives the date of the latest. A token that does not match is
+  `invalid_timestamp`; one whose chain cannot be verified (or whose certificate cannot be found) is
+  `untrusted_timestamp`, unless another timestamp of the checkpoint is valid: then it is the `superseded_timestamps`
+  notice; without trusted certificates (or `ext-openssl`), the tokens are reported as `unverified_timestamps`, a
+  notice.
 
 Any RFC 3161 authority works: a free one (FreeTSA, the authorities of some certificate vendors) for a proof against
 the application itself, a **qualified** one (eIDAS, listed on the EU Trust List) when the date must have a legal
 presumption of accuracy. The certificate chain is checked at the date of the verification: once the certificate of an
-authority has expired, its old tokens are reported as `untrusted_timestamp`. Timestamping with a second authority,
-whose certificate expires later, keeps the checkpoints provable. Another kind of proof (a blockchain anchor, an
+authority has expired, its old tokens are no longer trusted. Timestamping with a second authority, whose certificate
+expires later, keeps the checkpoints provable: the tokens of the first are then the `superseded_timestamps` notice,
+not a violation. Another kind of proof (a blockchain anchor, an
 OpenTimestamps proof) is a `TimestampAuthorityInterface` with another `type`: verification reports it as unverified
 until a version knows how to check it.
 
@@ -201,8 +205,10 @@ storage (a WORM volume, an S3 bucket with Object Lock), or commit it to a Git re
 `CheckpointPublisherInterface`.
 
 `audit:verify --anchor=<file>` compares the checkpoints of the database with the copy: each checkpoint of the copy
-must be in the database, unchanged (`anchor_mismatch` otherwise); the checkpoints written after the last one of the
-copy are reported as `unanchored_checkpoints`, a notice (not published yet, or the publisher failed).
+must be in the database, unchanged (`anchor_mismatch` otherwise); the checkpoints of the database missing from the
+copy are reported as `unanchored_checkpoints`, a notice (not published yet, or the publisher failed). A write to the
+file that fails (a full disk) fails the publication; a line it left half written makes the copy unreadable: keep the
+file as evidence and publish to a new one.
 
 ## 📥 Adopting existing entries
 

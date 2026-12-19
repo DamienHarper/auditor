@@ -12,8 +12,10 @@ use DH\Auditor\Tests\Integrity\Timestamp\TimestampVerifierTest;
  * signature is valid, and the certificate that signed it is a time-stamping certificate that chains to one of the
  * trusted certificates (the root certificates of the authorities, PEM files).
  *
- * The certificate chain is checked at the date of the verification: once the certificate of an authority has expired,
- * its tokens are reported as untrusted. Timestamping a checkpoint with a second authority keeps it provable.
+ * The chain is built with the certificates the token carries and the untrusted certificates configured (intermediate
+ * certificates missing from the tokens, or the certificate of an authority that does not send it). It is checked at
+ * the date of the verification: once the certificate of an authority has expired, its tokens are reported as
+ * untrusted. Timestamping a checkpoint with a second authority keeps it provable.
  *
  * @see TimestampVerifierTest
  */
@@ -23,7 +25,8 @@ final readonly class TimestampVerifier
 
     /**
      * @param list<string> $trustedCertificates   PEM files of the certificates trusted as roots
-     * @param list<string> $untrustedCertificates PEM files of intermediate certificates missing from the tokens
+     * @param list<string> $untrustedCertificates PEM files of certificates missing from the tokens (intermediate
+     *                                            certificates, or the certificate of the authority)
      *
      * @throws \LogicException when ext-openssl is not installed
      */
@@ -60,15 +63,29 @@ final readonly class TimestampVerifier
         $signer = tempnam($directory, 'dh_tsr');
         $content = tempnam($directory, 'dh_tsr');
         \assert(\is_string($input) && \is_string($signer) && \is_string($content));
+        // the certificates the token carries (the signer, often its chain), then the configured ones: to find the
+        // signer of a token that does not carry it, and to build the chain up to a trusted root
+        $untrusted = $this->untrustedBundle($token);
 
         try {
             file_put_contents($input, $token->der);
+            while (false !== openssl_error_string()) {
+                // errors left by another use of OpenSSL: they would be read as those of this verification
+            }
 
             // the signature only: the purpose of a time-stamping certificate is not one CMS checks. The content it
             // covers must be the TSTInfo read above, so that a difference between the two parsers cannot make a token
             // cover a hash it did not sign (a defence: no token known to the tests reaches it)
-            if (!openssl_cms_verify($input, OPENSSL_CMS_NOVERIFY | OPENSSL_CMS_BINARY, $signer, [], null, $content, null, null, OPENSSL_ENCODING_DER)
-                || file_get_contents($content) !== $token->tstInfo) {
+            if (!openssl_cms_verify($input, OPENSSL_CMS_NOVERIFY | OPENSSL_CMS_BINARY, $signer, [], $untrusted, $content, null, null, OPENSSL_ENCODING_DER)) {
+                // without the certificate of its signer, the token cannot be checked: that is no proof of a change
+                if (self::signerIsMissing()) {
+                    return $this->canVerifyAuthorities() ? TimestampStatus::Untrusted : TimestampStatus::Unverified;
+                }
+
+                return TimestampStatus::Invalid;
+            }
+
+            if (file_get_contents($content) !== $token->tstInfo) {
                 return TimestampStatus::Invalid;
             }
 
@@ -76,7 +93,7 @@ final readonly class TimestampVerifier
                 return TimestampStatus::Unverified;
             }
 
-            return $this->isTrusted((string) file_get_contents($signer)) ? TimestampStatus::Valid : TimestampStatus::Untrusted;
+            return $this->isTrusted((string) file_get_contents($signer), $untrusted) ? TimestampStatus::Valid : TimestampStatus::Untrusted;
         } finally {
             while (false !== openssl_error_string()) {
                 // drop the errors of a failed verification, so that they do not show up in a later call
@@ -85,6 +102,9 @@ final readonly class TimestampVerifier
             @unlink($input);
             @unlink($signer);
             @unlink($content);
+            if (null !== $untrusted) {
+                @unlink($untrusted);
+            }
         }
     }
 
@@ -105,7 +125,44 @@ final readonly class TimestampVerifier
         }
     }
 
-    private function isTrusted(string $pem): bool
+    /**
+     * Whether the last CMS verification failed because the certificate of the signer was not found (OpenSSL error
+     * "signer certificate not found"); reads the errors of OpenSSL, the caller drops the rest.
+     */
+    private static function signerIsMissing(): bool
+    {
+        while (false !== $error = openssl_error_string()) {
+            if (str_contains(mb_strtolower($error), 'signer certificate not found')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * A PEM file of the certificates of the token and of the configured untrusted certificates, null when there are
+     * none.
+     */
+    private function untrustedBundle(TimestampToken $token): ?string
+    {
+        $pems = array_map(static fn (string $der): string => "-----BEGIN CERTIFICATE-----\n".chunk_split(base64_encode($der), 64, "\n")."-----END CERTIFICATE-----\n", $token->certificates);
+        foreach ($this->untrustedCertificates as $file) {
+            $pems[] = (string) file_get_contents($file);
+        }
+
+        if ([] === $pems) {
+            return null;
+        }
+
+        $file = tempnam(sys_get_temp_dir(), 'dh_tsr');
+        \assert(\is_string($file));
+        file_put_contents($file, implode("\n", $pems));
+
+        return $file;
+    }
+
+    private function isTrusted(string $pem, ?string $untrusted): bool
     {
         // the signer, as openssl_cms_verify() wrote it (the first certificate of the file)
         $certificate = @openssl_x509_read($pem);
@@ -120,19 +177,6 @@ final readonly class TimestampVerifier
             return false;
         }
 
-        $untrusted = null;
-        if ([] !== $this->untrustedCertificates) {
-            $untrusted = tempnam(sys_get_temp_dir(), 'dh_tsr');
-            \assert(\is_string($untrusted));
-            file_put_contents($untrusted, implode("\n", array_map(static fn (string $file): string => (string) file_get_contents($file), $this->untrustedCertificates)));
-        }
-
-        try {
-            return true === openssl_x509_checkpurpose($certificate, X509_PURPOSE_ANY, $this->trustedCertificates, $untrusted);
-        } finally {
-            if (null !== $untrusted) {
-                @unlink($untrusted);
-            }
-        }
+        return true === openssl_x509_checkpurpose($certificate, X509_PURPOSE_ANY, $this->trustedCertificates, $untrusted);
     }
 }

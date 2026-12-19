@@ -42,6 +42,19 @@ final class TimestampTokenTest extends TestCase
         $this->assertNotNull($token->nonce);
     }
 
+    public function testTheCertificatesOfTheTokenAreRead(): void
+    {
+        $tsa = (string) file_get_contents(TestTsa::DIRECTORY.'/tsa.crt');
+        $der = (string) base64_decode(preg_replace('/-----[A-Z ]+-----|\s/', '', $tsa) ?? '', true);
+        $this->assertSame([$der], TimestampToken::fromDer(TestTsa::token(hash('sha256', 'checkpoint')))->certificates);
+
+        // an attribute certificate (another choice of the set) is left out
+        $other = Der::element(Der::context(2), Der::integer("\1"));
+        $token = self::signedData(self::tstInfo(TimestampToken::OID_SHA256, str_repeat("\0", 32)), certificates: Der::element(Der::context(0), $der.$other));
+        $this->assertSame([$der], TimestampToken::fromDer($token)->certificates);
+        $this->assertSame([], TimestampToken::fromDer(self::signedData(self::tstInfo(TimestampToken::OID_SHA256, str_repeat("\0", 32))))->certificates);
+    }
+
     public function testSomethingElseIsNotAToken(): void
     {
         $this->expectException(InvalidArgumentException::class);
@@ -103,10 +116,10 @@ final class TimestampTokenTest extends TestCase
     /**
      * A ContentInfo of a SignedData holding $tstInfo, without signer (reading a token checks no signature).
      */
-    private static function signedData(string $tstInfo, string $contentType = '1.2.840.113549.1.7.2', string $eContentType = '1.2.840.113549.1.9.16.1.4'): string
+    private static function signedData(string $tstInfo, string $contentType = '1.2.840.113549.1.7.2', string $eContentType = '1.2.840.113549.1.9.16.1.4', string $certificates = ''): string
     {
         $encapsulated = Der::sequence(Der::oid($eContentType), Der::element(Der::context(0), Der::octetString($tstInfo)));
 
-        return Der::sequence(Der::oid($contentType), Der::element(Der::context(0), Der::sequence(Der::integer("\3"), Der::element(Der::SET, ''), $encapsulated)));
+        return Der::sequence(Der::oid($contentType), Der::element(Der::context(0), Der::sequence(Der::integer("\3"), Der::element(Der::SET, ''), $encapsulated, $certificates)));
     }
 }
