@@ -35,4 +35,17 @@ final class CheckpointDispatchExceptionTest extends TestCase
 
         $this->assertStringStartsWith('The prune checkpoint of the audit table "post_audit" is stored', new CheckpointDispatchException($checkpoint, new \LogicException('x'))->getMessage());
     }
+
+    public function testTheStatementsRunWithTheCheckpointAreKept(): void
+    {
+        $checkpoint = new Checkpoint('post_audit', CheckpointKind::Prune, 7, EntryHasher::GENESIS, null, new \DateTimeImmutable(), id: 3);
+        $failure = new \RuntimeException('Unreachable storage.');
+        $exception = new CheckpointDispatchException($checkpoint, $failure);
+        $this->assertSame([], $exception->statements);
+
+        $withStatements = $exception->withStatements(['DELETE FROM post_audit WHERE id < 7']);
+
+        $this->assertSame(['DELETE FROM post_audit WHERE id < 7'], $withStatements->statements);
+        $this->assertSame([$checkpoint, $failure, $exception->getMessage()], [$withStatements->checkpoint, $withStatements->getPrevious(), $withStatements->getMessage()]);
+    }
 }

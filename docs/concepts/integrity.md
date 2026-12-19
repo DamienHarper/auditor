@@ -118,7 +118,7 @@ uses, as can any listener. It cannot be stopped (it has no `stopPropagation()`):
 one of the application cannot keep a checkpoint from a copy, nor hide that a copy failed; `ChainVerifiedEvent` neither.
 The event is dispatched once the checkpoint is committed: when a listener fails, the provider throws a `DH\Auditor\Exception\CheckpointDispatchException`, which holds
 the stored checkpoint (`$checkpoint`) and the listener's exception (`getPrevious()`), so that the checkpoint can be
-published again.
+published again. A prune deletes its entries all the same: its statements are in `$statements`.
 
 ## 🔑 Keys
 
