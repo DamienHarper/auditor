@@ -303,6 +303,49 @@ message, a ticket, a page). A table that cannot be verified (a read failed) gets
 violation, so that the same listener alerts on it, and does not stop the others. A violation is never repaired automatically: see
 [What to do with a violation](../guides/integrity-faq.md#what-should-i-do-when-auditverify-reports-a-violation).
 
+## 🗂️ Verification records
+
+Each verification run by `audit:verify` or on a schedule is stored as a `DH\Auditor\Integrity\VerificationRecord`, one
+row per table in the `{prefix}audit_verification` table of its storage: when it ran, whether it was valid, the number of
+violations and notices of each kind, the last entry verified, whether it started from the last seal and compared an
+anchored copy (`--no-record` runs a verification without storing it). The rows are the history of the checks, which
+security guides ask to keep: the ANSSI logging guide (R12) asks for a regular control of the logs.
+
+A viewer or an agent reads the state of a table from them, without verifying it again (a verification reads the whole
+table): see [Integrity status](../querying/index.md#integrity-status-integritystatusreaderinterface). A record follows the
+verification, it proves nothing by itself:
+
+- it is **signed** with the signing key when the verification runs where the key is, so that writing to the database
+  cannot forge a valid result; a reader that holds a key (the signing key, or verify keys) reads the signed records
+  only, and reports a record whose signature is invalid, or made with a key it does not know, as `untrusted`: run the
+  verifications where the signing key is: a host with verify keys only cannot record them;
+- it is **not chained**: deleting the most recent records (a failed result) brings back an older one, which nothing shows
+  but its date. Alert on `ChainVerifiedEvent` rather than on the records, and keep the date of the last verification in
+  sight;
+- it names its **table, not its database**: a signed record copied from another database signed with the same key
+  (a copy of production, another tenant) passes there. Give each database its own signing key;
+- it is dated when its verification **started**, and the last record is the latest by that date (runs started in the
+  same second: a failure wins, as their order is not known; a record dated more than five minutes in the future, by a
+  host whose clock is ahead, is not read): a long run that read the table before a change does not hide a later run
+  that found it. A verification from the last seal, which does not read the entries the seal covers, does not
+  clear a failure: after a verification that found the table broken (even one of the whole table that was still
+  running when it began), the state stays *failed* until a verification of the whole table passes. A record that
+  cannot be read is skipped;
+- the proof is a new verification, with the verify keys and the anchored copy.
+
+An entry is shown as **sealed** when its id is between the first entry of the chain (as the last verification of the
+whole table saw it) and the entry of the last seal: a change of it breaks the signed hash of that seal. Nothing is
+shown as sealed unless the last record is trusted and found the table intact (after a violation, the entry may be the
+one changed), nor while an adoption is unfinished. A verification from the last seal does not see the start of the
+chain: its record keeps the one of the last record (when that record verifies and found the table intact; a run that
+could not read the table is passed over); after a failed verification, or one made during an adoption, which moves the
+start, it keeps none: nothing is shown as sealed until the next verification of the whole table passes. So the sealed
+marks need a verification of the whole table recorded once, and again after a failure; the entries an adoption chains
+before the start a record knew are shown as sealed once a verification of the whole table ran after the adoption. A seal covers the entries as they were when it was made: one
+changed before (its chain rewritten too) and not verified since is sealed in its changed form, which only a
+verification of the whole table, or a previous seal, shows. The last seal is told *timestamped* when it carries a
+timestamp token, which the status does not check (`audit:verify` does).
+
 ## 📐 Canonical form
 
 The hashes are computed from the values a database returns, not from the text written: MySQL and MariaDB reorder the
@@ -339,6 +382,11 @@ A checkpoint is signed over the same kind of canonical JSON: `v`, `table`, `kind
 `algorithm` (`ed25519`). The signature is an Ed25519 detached signature of that payload, base64 encoded. The
 timestamps are not part of the payload: an RFC 3161 token covers `sha256_hex(payload)`.
 
+A verification record is signed the same way, over `v`, `record` (`verification`, so that the signature of a checkpoint
+cannot be taken for one of a record), `table`, `verified_at` (`Y-m-d H:i:s`), `valid`, `violation_count`,
+`last_entry_id`, `last_hash`, `data` (`entries`, `violations` and `notices` by kind, `from_last_seal`, `anchored`,
+`first_entry_id`), `key_id` and `algorithm`.
+
 ## 🧩 API
 
 | Class | Role |
@@ -347,10 +395,13 @@ timestamps are not part of the payload: an RFC 3161 token covers `sha256_hex(pay
 | `DH\Auditor\Integrity\Checkpoint`, `CheckpointKind` | A checkpoint, its payload, its hash, its row |
 | `DH\Auditor\Integrity\KeyPair`, `CheckpointSigner`, `SignatureStatus` | Ed25519 keys, signing and verification |
 | `DH\Auditor\Integrity\ChainVerifier`, `IntegrityReport`, `Violation`, `ViolationKind` | Verification of a table, whatever the provider |
+| `DH\Auditor\Integrity\VerificationRecord` | The stored result of a verification, its payload, its row |
+| `DH\Auditor\Integrity\IntegrityStatus`, `IntegrityState` | What a reader tells of a table without verifying it |
+| `DH\Auditor\Reader\IntegrityStatusReaderInterface` | The integrity status of the readable entities, implemented by the provider readers |
 | `DH\Auditor\Integrity\Timestamp\TimestampAuthorityInterface`, `Rfc3161TimestampAuthority`, `Timestamp`, `TimestampToken`, `TimestampVerifier`, `TimestampStatus` | Timestamps of the checkpoints |
 | `DH\Auditor\Integrity\Anchor\CheckpointPublisherInterface`, `NdjsonCheckpointLog` | A copy of the checkpoints outside the database |
 | `DH\Auditor\Event\CheckpointCreatedEvent` | Dispatched after a checkpoint is stored |
-| `DH\Auditor\Event\ChainVerifiedEvent` | Dispatched by the integrations after a scheduled verification |
+| `DH\Auditor\Event\ChainVerifiedEvent` | Dispatched by the integrations after a scheduled verification, with its record when it was stored |
 | `DH\Auditor\Exception\TimestampException` | An authority could not timestamp a checkpoint |
 | `DH\Auditor\Exception\CheckpointDispatchException` | A listener of `CheckpointCreatedEvent` failed; the checkpoint is stored |
 

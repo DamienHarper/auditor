@@ -120,8 +120,9 @@ was removed (`audit:verify --anchor`).
 ### Can I turn integrity off?
 
 Not quietly: the schema update refuses to turn `integrity` off for a chained table, whose new entries would be reported
-as unchained. To stop chaining a table, seal it, keep a copy of its checkpoints, then drop its `hash` and
-`previous_hash` columns and its row of the chain heads table. The providers document the steps.
+as unchained. To stop chaining a table, seal it, keep a copy of its checkpoints and verification records, then drop
+its `hash` and `previous_hash` columns, its row of the chain heads table and its verification records. The providers
+document the steps.
 
 ### Can a chained table live in a dedicated database?
 

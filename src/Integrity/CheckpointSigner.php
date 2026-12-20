@@ -8,10 +8,11 @@ use DH\Auditor\Exception\InvalidArgumentException;
 use DH\Auditor\Tests\Integrity\CheckpointSignerTest;
 
 /**
- * Signs and verifies the checkpoints with Ed25519 (ext-sodium).
+ * Signs and verifies the checkpoints, and the records of the verifications, with Ed25519 (ext-sodium).
  *
  * The algorithm is written with each signature (Checkpoint::$algorithm) and covered by it: a checkpoint signed with an
- * algorithm this version does not know is reported as such (written by a newer version, or tampered with).
+ * algorithm this version does not know is reported as such (written by a newer version, or tampered with). The payload
+ * of a verification record names its kind, so that one signature cannot be taken for the other.
  *
  * Verifying needs only the public keys: an auditor can check the checkpoints without being able to forge one.
  * Several public keys are accepted, so that the signing key can be replaced without invalidating older checkpoints.
@@ -64,13 +65,19 @@ final readonly class CheckpointSigner
     }
 
     /**
+     * @template T of Checkpoint|VerificationRecord
+     *
+     * @param T $checkpoint
+     *
+     * @return T
+     *
      * @throws \LogicException when there is no signing key
      * @throws \JsonException
      */
-    public function sign(Checkpoint $checkpoint): Checkpoint
+    public function sign(Checkpoint|VerificationRecord $checkpoint): Checkpoint|VerificationRecord
     {
         if (!$this->keyPair instanceof KeyPair) {
-            throw new \LogicException('Signing an integrity checkpoint requires the integrity signing key.');
+            throw new \LogicException($checkpoint instanceof Checkpoint ? 'Signing an integrity checkpoint requires the integrity signing key.' : 'Signing a verification record requires the integrity signing key.');
         }
 
         $keyId = KeyPair::keyId($this->keyPair->publicKey);
@@ -82,9 +89,10 @@ final readonly class CheckpointSigner
     }
 
     /**
-     * @throws \JsonException
+     * The signature of $checkpoint, Invalid when its payload cannot be encoded any more (a value changed in the
+     * database, e.g. a number too large to be read back): sign() encoded it.
      */
-    public function verify(Checkpoint $checkpoint): SignatureStatus
+    public function verify(Checkpoint|VerificationRecord $checkpoint): SignatureStatus
     {
         if (null === $checkpoint->signature || '' === $checkpoint->signature || null === $checkpoint->keyId) {
             return SignatureStatus::Unsigned;
@@ -105,7 +113,13 @@ final readonly class CheckpointSigner
             return SignatureStatus::Invalid;
         }
 
-        return sodium_crypto_sign_verify_detached($signature, $checkpoint->payload(), $publicKey)
+        try {
+            $payload = $checkpoint->payload();
+        } catch (\JsonException) {
+            return SignatureStatus::Invalid;
+        }
+
+        return sodium_crypto_sign_verify_detached($signature, $payload, $publicKey)
             ? SignatureStatus::Valid
             : SignatureStatus::Invalid;
     }

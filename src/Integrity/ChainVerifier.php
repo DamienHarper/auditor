@@ -75,6 +75,7 @@ final readonly class ChainVerifier
         }
 
         $started = $from instanceof Checkpoint;
+        $report->fromSeal = null !== $from?->entryId;
         $expected = $from?->entryHash;
         $lastHash = $from?->entryHash;
         $firstEntryId = null;
@@ -143,6 +144,11 @@ final readonly class ChainVerifier
             }
 
             $firstEntryId ??= $id;
+            if (null === $from?->entryId && null === $adoption) {
+                // the start of the chain: a verification from a seal does not see it, nor one during an adoption, which
+                // moves it
+                $report->firstEntryId ??= $id;
+            }
             $headSeen = $headSeen || $hash === $head;
             $expected = $hash;
             $lastHash = $hash;

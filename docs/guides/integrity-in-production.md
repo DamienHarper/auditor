@@ -131,6 +131,57 @@ The copy holds checkpoints, not entries. To keep the entries themselves outside 
 collector), listen to `LifecycleEvent` or run `audit:export` on a schedule. See
 [Anchored copy](../concepts/integrity.md#-anchored-copy).
 
+### An S3 bucket with Object Lock
+
+S3 objects cannot be appended to: publish one object per checkpoint, in a bucket created with Object Lock, a default
+retention in `COMPLIANCE` mode (nobody, the account root included, can delete an object or shorten its retention
+before it ends) as long as the audit entries are kept, and a bucket policy that refuses a `PutObject` without
+`If-None-Match` (the `s3:if-none-match` condition key), so that an object is never overwritten. The application only
+needs `s3:PutObject` on the prefix. A publisher, with `aws/aws-sdk-php`:
+
+```php
+use Aws\S3\S3Client;
+use DH\Auditor\Integrity\Anchor\CheckpointPublisherInterface;
+use DH\Auditor\Integrity\Checkpoint;
+
+final readonly class S3CheckpointPublisher implements CheckpointPublisherInterface
+{
+    public function __construct(private S3Client $s3, private string $bucket, private string $prefix = 'audit-checkpoints/') {}
+
+    public function publish(Checkpoint $checkpoint): void
+    {
+        $this->s3->putObject([
+            'Bucket' => $this->bucket,
+            // a folder per table (the ids are those of the checkpoint table of its storage), ids padded: the keys
+            // list in the order the checkpoints were written
+            'Key' => $this->prefix.mb_strtolower($checkpoint->auditTable).'/'.str_pad((string) $checkpoint->id, 20, '0', STR_PAD_LEFT).'.ndjson',
+            // the line NdjsonCheckpointLog writes
+            'Body' => json_encode(['id' => $checkpoint->id, ...$checkpoint->toRow()], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)."\n",
+            'ContentType' => 'application/x-ndjson',
+            'IfNoneMatch' => '*',
+            // Object Lock needs a checksum of the body
+            'ChecksumAlgorithm' => 'SHA256',
+        ]);
+    }
+}
+```
+
+Register it in the `anchor.publishers` of the integration. To verify, rebuild the file from the bucket, on the
+machine that verifies, and check that no key has a second version (with Object Lock, versioning is on: an overwrite
+that went through despite the policy leaves its former version, locked):
+
+```bash
+aws s3 cp s3://my-audit-bucket/audit-checkpoints/ ./checkpoints/ --recursive
+cat ./checkpoints/*/*.ndjson > audit-checkpoints.ndjson
+aws s3api list-object-versions --bucket my-audit-bucket --prefix audit-checkpoints/ \
+  --query 'Versions[?IsLatest==`false`].Key'      # must be empty
+bin/console audit:verify --anchor=audit-checkpoints.ndjson
+```
+
+A publication that failed (the bucket out of reach) makes the seal fail after the checkpoint is stored: the
+checkpoint is then missing from the bucket, reported as `unanchored_checkpoints` by the verification; publish it again
+by hand (`IntegrityManager::getCheckpoints()`, then `publish()`), the scheduled seal catches up only with a file.
+
 ## 🩺 9. Verify on a schedule, and alert
 
 A chain nobody verifies proves nothing until someone looks. Schedule the verification (`integrity.verify.schedule` in
@@ -140,10 +191,15 @@ to someone:
 - the integrations dispatch a `ChainVerifiedEvent` per table, to turn into a message, a ticket or a page;
 - `--from-last-seal` verifies only the entries written since the last seal, for a frequent run; verify everything,
   from the start, at least once a day or once a week;
-- `--format=json` gives a report for monitoring tools.
+- `--format=json` gives a report for monitoring tools;
+- each run is recorded in `audit_verification` (signed with the signing key; `--no-record` to skip it): the history of
+  the verifications, which the viewers and the MCP server show as the integrity status of each table. See
+  [Verification records](../concepts/integrity.md#-verification-records).
 
 Verification only reads, by pages, and can run while the application writes. Run it with the verify keys and the
-anchored copy, ideally from another machine than the one that seals.
+anchored copy, ideally from another machine than the one that seals: such a host, without the signing key, cannot
+record its runs, so it runs `audit:verify --no-record`, and the recorded verification (the one the viewers show) runs
+where the signing key is.
 
 ## 🔄 10. Rotate the signing key
 

@@ -37,6 +37,7 @@ final class ChainVerifierTest extends TestCase
         $this->assertTrue($report->isValid());
         $this->assertSame(5, $report->entries);
         $this->assertSame(5, $report->lastEntryId);
+        $this->assertSame(1, $report->firstEntryId);
         $this->assertSame($entries[4]['hash'], $report->lastHash);
         $this->assertSame([], $report->getNotices());
     }
@@ -47,6 +48,7 @@ final class ChainVerifierTest extends TestCase
 
         $this->assertTrue($report->isValid());
         $this->assertSame(0, $report->entries);
+        $this->assertNull($report->firstEntryId);
         $this->assertSame(EntryHasher::GENESIS, $report->lastHash);
     }
 
@@ -145,6 +147,7 @@ final class ChainVerifierTest extends TestCase
         $this->assertTrue($report->isValid());
         $this->assertSame(2, $report->entriesBeforeActivation);
         $this->assertSame(2, $report->entries);
+        $this->assertSame(3, $report->firstEntryId);
         $this->assertSame([ViolationKind::EntriesBeforeActivation], array_map(static fn (Violation $violation): ViolationKind => $violation->kind, $report->getNotices()));
     }
 
@@ -273,6 +276,9 @@ final class ChainVerifierTest extends TestCase
 
         $this->assertTrue($report->isValid());
         $this->assertSame(2, $report->entries);
+        $this->assertNull($report->firstEntryId, 'the start of the chain is not seen');
+        $this->assertTrue($report->fromSeal);
+        $this->assertFalse(new ChainVerifier()->verify(self::TABLE, $entries, [$seal, $later], $entries[4]['hash'])->fromSeal);
 
         $tampered = \array_slice($entries, 3);
         $tampered[0]['previous_hash'] = $entries[1]['hash'];
@@ -405,6 +411,7 @@ final class ChainVerifierTest extends TestCase
         $this->assertTrue($report->isValid());
         $this->assertSame(1, $report->entriesBeforeActivation);
         $this->assertSame(4, $report->entries);
+        $this->assertNull($report->firstEntryId, 'the adoption moves the start of the chain');
         $this->assertFindings([[ViolationKind::UnchainedEntry, 3]], new ChainVerifier()->verify(self::TABLE, $entries, head: $since[1]['hash']));
 
         // the adoption chains entry 3 while the entries are read: read after its predecessor was read unchained
