@@ -11,7 +11,7 @@ use DH\Auditor\Tests\Model\RetentionPolicyTest;
  * Per-entity retention policy of audit entries.
  *
  * - $maxAge: entries older than this ISO 8601 duration (e.g. "P30D", "P1Y") are eligible for deletion.
- * - $maxEntries: only the N most recent entries are kept.
+ * - $maxEntries: only the N most recent entries of the entity are kept (all its objects together, not per object).
  *
  * Both are optional; a policy with neither value is empty and never selects anything for deletion.
  * Values are validated on construction so that an invalid policy fails before any deletion happens.

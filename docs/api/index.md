@@ -276,7 +276,7 @@ final class User implements UserInterface
 |---|---|---|---|
 | `enabled` | `bool` | `true` | With false, the entity stays configured but no audit entry is written for it |
 | `maxAge` | `?string` | `null` | ISO 8601 duration after which the entries can be pruned, e.g. "P1Y" |
-| `maxEntries` | `?int` | `null` | Number of most recent entries kept per object when pruning |
+| `maxEntries` | `?int` | `null` | Number of most recent entries of the entity kept when pruning (all its objects together, not per object) |
 | `integrity` | `?bool` | `null` | With true, each entry carries the hash of its content and of the entry before it (see the integrity page); null leaves the choice to the integrity option of the provider. Entities sharing an audit table must agree, and a chained table should stay chained: entries written while it is off are reported as unchained |
 
 | Constant / method | Description |
