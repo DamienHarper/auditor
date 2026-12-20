@@ -23,7 +23,8 @@ class Auditable
     /**
      * @param bool        $enabled    with false, the entity stays configured but no audit entry is written for it
      * @param null|string $maxAge     ISO 8601 duration after which the entries can be pruned, e.g. "P1Y"
-     * @param null|int    $maxEntries number of most recent entries kept per object when pruning
+     * @param null|int    $maxEntries number of most recent entries of the entity kept when pruning (all its objects
+     *                                together, not per object)
      * @param null|bool   $integrity  with true, each entry carries the hash of its content and of the entry before it
      *                                (see the integrity page); null leaves the choice to the integrity option of the
      *                                provider. Entities sharing an audit table must agree, and a chained table should
