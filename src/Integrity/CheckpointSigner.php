@@ -40,7 +40,7 @@ final readonly class CheckpointSigner
      * @throws InvalidArgumentException when a key is invalid
      * @throws \LogicException          when ext-sodium is not installed
      */
-    public function __construct(?string $signingKey = null, array $verifyKeys = [])
+    public function __construct(#[\SensitiveParameter] ?string $signingKey = null, array $verifyKeys = [])
     {
         KeyPair::assertSodium();
         $this->keyPair = null === $signingKey || '' === $signingKey ? null : KeyPair::fromSecretKey($signingKey);

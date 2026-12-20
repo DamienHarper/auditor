@@ -16,7 +16,7 @@ use DH\Auditor\Tests\Integrity\KeyPairTest;
  */
 final readonly class KeyPair
 {
-    private function __construct(public string $secretKey, public string $publicKey) {}
+    private function __construct(#[\SensitiveParameter] public string $secretKey, public string $publicKey) {}
 
     /**
      * Generates a new key pair.
@@ -40,7 +40,7 @@ final readonly class KeyPair
      * @throws InvalidArgumentException when $secretKey is not a base64 encoded Ed25519 secret key
      * @throws \LogicException          when ext-sodium is not installed
      */
-    public static function fromSecretKey(string $secretKey): self
+    public static function fromSecretKey(#[\SensitiveParameter] string $secretKey): self
     {
         self::assertSodium();
         $raw = base64_decode($secretKey, true);

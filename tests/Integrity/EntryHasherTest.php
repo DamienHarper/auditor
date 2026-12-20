@@ -242,6 +242,18 @@ final class EntryHasherTest extends TestCase
         $this->assertStringContainsString('"extra_data":{"\u0000App\\\Foo\u0000bar":1,"a":[]}', EntryHasher::canonicalize($row));
     }
 
+    public function testTheKeysOfAnObjectReadAsAnArrayAreSorted(): void
+    {
+        $row = self::row();
+        $row['extra_data'] = '{"b":1,"\u0000a":2,"c":{"z":1,"y":[2,1]}}';
+        $reordered = self::row();
+        // as a JSON column may give it back
+        $reordered['extra_data'] = '{"c":{"y":[2,1],"z":1},"\u0000a":2,"b":1}';
+
+        $this->assertSame(EntryHasher::canonicalize($row), EntryHasher::canonicalize($reordered), 'The order of the keys is not part of the canonical form.');
+        $this->assertStringContainsString('"extra_data":{"\u0000a":2,"b":1,"c":{"y":[2,1],"z":1}}', EntryHasher::canonicalize($row), 'Lists keep their order.');
+    }
+
     public function testIntegersBeyond64BitsAreFloats(): void
     {
         $row = self::row();

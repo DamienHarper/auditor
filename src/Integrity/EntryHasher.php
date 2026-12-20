@@ -187,7 +187,7 @@ final class EntryHasher
 
     /**
      * A decoded JSON value with the keys of its objects sorted at every level; objects stay objects (an empty object
-     * or one with keys "0", "1"… is not a list).
+     * or one with keys "0", "1"… is not a list), except those read as arrays, whose keys are sorted the same way.
      */
     private static function normalize(mixed $value): mixed
     {
@@ -203,7 +203,13 @@ final class EntryHasher
         }
 
         if (\is_array($value)) {
-            return array_map(self::normalize(...), $value);
+            $value = array_map(self::normalize(...), $value);
+            if (!array_is_list($value)) {
+                // an object read as an array (a key starting with a NUL byte): its keys are sorted too
+                ksort($value, SORT_STRING);
+            }
+
+            return $value;
         }
 
         return $value;

@@ -169,7 +169,13 @@ final readonly class ChainVerifier
             $lastHash = EntryHasher::GENESIS;
         }
 
-        // Without entries, the chain ends where the last prune left it.
+        // Without entries, the chain ends where the last prune left it; from a stored checkpoint, where the last prune
+        // stored since left it when it kept no entry (one that kept an entry deleted entries before the checkpoint)
+        if (null !== $from?->id && null === $firstEntryId) {
+            $emptied = array_filter($prunes, static fn (Checkpoint $prune): bool => null === $prune->entryId && $prune->id > $from->id);
+            $lastHash = [] === $emptied ? $lastHash : $emptied[array_key_last($emptied)]->entryHash;
+        }
+
         $lastHash ??= [] === $prunes ? EntryHasher::GENESIS : $prunes[array_key_last($prunes)]->entryHash;
         $report->lastHash = $lastHash;
         if (null !== $head && $head !== $lastHash && !$headSeen) {
