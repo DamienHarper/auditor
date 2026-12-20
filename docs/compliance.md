@@ -60,7 +60,7 @@ strengthens the evidential value of logs (appendix D.1).
 | R3, R4 Timestamp the events, in one format | Built in | `created_at` to the microsecond (to the second on the chained tables of the Doctrine provider), in the `timezone` of auditor (`UTC` by default); exports in ISO 8601 |
 | R5 Synchronized time sources | Your process | NTP on the servers; the [timestamps](concepts/integrity.md#-timestamps) of the checkpoints prove their dates independently of the clock |
 | R9 Export the logs to another system | Opt-in | An [anchored copy](concepts/integrity.md#-anchored-copy) of the checkpoints; the entries through a `LifecycleEvent` listener (a SIEM) or `audit:export` |
-| R12 Check the logging regularly | Opt-in | [Scheduled verification](concepts/integrity.md#-scheduled-verification), with an event to alert |
+| R12 Check the logging regularly | Opt-in | [Scheduled verification](concepts/integrity.md#-scheduled-verification), with an event to alert; each run kept as a signed [verification record](concepts/integrity.md#-verification-records), shown by the viewers |
 | R13 Keep the native format | Partial | The verification reads the audit tables themselves; an export that can be verified offline is not provided yet |
 | R21, R22 Dedicated storage, monitored space | Partial | A dedicated database for the tables that are not chained; the space is yours |
 | R24, R25 Retention, automatic deletion | Opt-in | Retention policies, scheduled pruning, `prune` checkpoints on chained tables |

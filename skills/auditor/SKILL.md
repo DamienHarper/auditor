@@ -265,6 +265,24 @@ foreach ($items as $item) {          // HistoryItem
   (default `RawFieldLabelResolver`), `EntityLabelResolverInterface::__invoke(object $entity): ?string` (label
   written in `source` / `target` at write time).
 
+## Verifiable integrity (`DH\Auditor\Integrity\`)
+
+Opt-in in the providers (`integrity` option, `#[Auditable(integrity: true|false)]` per entity): each entry of a chained
+audit table carries `hash` / `previous_hash` (`EntryHasher`, SHA-256 of the canonical row linked to the previous one).
+The core holds the shared parts, the providers the chaining and the tables:
+
+- `ChainVerifier` → `IntegrityReport` (`isValid()`, `getViolations()`: `Violation`s of a `ViolationKind`, notices);
+- `Checkpoint` (`CheckpointKind`: `seal`, `prune`, `redaction`) signed by `CheckpointSigner` with a `KeyPair`
+  (Ed25519, ext-sodium); `CheckpointCreatedEvent` once a checkpoint is committed;
+- `VerificationRecord`: the stored result of a verification (signed, dated when it started; `prevailsOver()`: a
+  failure stays until a verification of the whole table passes);
+- `IntegrityStatus` (`state()`: an `IntegrityState`, `isSealed($entryId)`, `toArray()`), read without verifying
+  through the optional `DH\Auditor\Reader\IntegrityStatusReaderInterface` of a reader (`getIntegrityStatuses()`,
+  `getIntegrityStatus()`).
+
+A status or a record proves nothing by itself: the proof is a new verification with the verify keys and the anchored
+copy of the checkpoints. Docs: https://damienharper.github.io/auditor-docs/auditor/concepts/integrity
+
 ## Writing a custom provider
 
 Extend `DH\Auditor\Provider\AbstractProvider`, implement `supportsStorage()`, `supportsAuditing()` and

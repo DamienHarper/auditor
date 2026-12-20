@@ -90,6 +90,37 @@ An action that wrote the entries of several entities counts once in `actions` an
 these entities in `entities`. Days are those of the audit log timezone; an action whose entries span
 midnight counts on each of its days.
 
+### Integrity status (`IntegrityStatusReaderInterface`)
+
+A reader whose provider chains audit tables ([Integrity](../concepts/integrity.md)) also implements
+`IntegrityStatusReaderInterface` (auditor 5.3): what can be told of each chained table without verifying it, read
+from the stored [verification records](../concepts/integrity.md#-verification-records) and checkpoints, with the same
+access rules.
+
+```php
+use DH\Auditor\Integrity\IntegrityState;
+use DH\Auditor\Reader\IntegrityStatusReaderInterface;
+
+if ($reader instanceof IntegrityStatusReaderInterface) {
+    foreach ($reader->getIntegrityStatuses() as $entity => $status) {   // readable entities with a chained table
+        $status->state();                         // IntegrityState::Verified, Failed, NotVerified or Untrusted
+        $status->lastVerification?->verifiedAt;   // start of the verification that tells the state (UTC)
+        $status->lastRunAt;                       // start of the latest recorded one (later after a failure not cleared)
+        $status->lastVerification?->violations;   // ['modified_entry' => 2, …]
+        $status->lastSeal?->createdAt;            // date of the last seal
+        $status->unsealedEntries;                 // entries written since
+    }
+
+    $status = $reader->getIntegrityStatus(Post::class); // null when the table of Post is not chained
+    null !== $entry->id && $status?->isSealed($entry->id); // whether the entry is covered by the last seal
+}
+```
+
+`IntegrityStatus::toArray()` gives the same without any hash, key or signature, for a page or an agent. The status
+follows the last verification: it proves nothing by itself. It is the status of the whole table: a read scope does not
+narrow it (the entries written since the last seal are those of every user), and a table whose status cannot be read
+(a failed query) is left out of `getIntegrityStatuses()`.
+
 ## What providers typically offer
 
 Providers that implement a reader expose at minimum:
