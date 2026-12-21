@@ -9,6 +9,7 @@
 [![Total Downloads](https://poser.pugx.org/damienharper/auditor/downloads)](https://packagist.org/packages/damienharper/auditor)
 [![Monthly Downloads](https://poser.pugx.org/damienharper/auditor/d/monthly)](https://packagist.org/packages/damienharper/auditor)
 [![Daily Downloads](https://poser.pugx.org/damienharper/auditor/d/daily)](https://packagist.org/packages/damienharper/auditor)
+[![Sponsor](https://img.shields.io/badge/sponsor-DamienHarper-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/DamienHarper)
 
 The purpose of `auditor` is to provide an easy and standardized way to collect audit logs:
 who changed what, when, and how. It is the core of the auditor family: it defines the contracts
@@ -89,6 +90,12 @@ You can also [build your own provider](docs/providers/custom-provider.md).
 
 Changelog is available in the [releases](https://github.com/DamienHarper/auditor/releases), and the upgrade guides in [UPGRADE-5.0.md](UPGRADE-5.0.md) and the [documentation](https://damienharper.github.io/auditor-docs/auditor/upgrade).
 
+
+## Sponsoring
+
+auditor is free and MIT licensed. If you or your company rely on it, [sponsoring its development](https://github.com/sponsors/DamienHarper)
+keeps it maintained and up to date with each Symfony, Laravel, Doctrine and PHP release. Organizations can sponsor
+from their GitHub account and are billed by GitHub. See the [sponsors of auditor](https://damienharper.github.io/auditor-docs/sponsors).
 
 ## Contributing
 `auditor` is an open source project. Contributions made by the community are welcome. 
