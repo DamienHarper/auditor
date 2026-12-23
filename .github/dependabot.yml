@@ -24,6 +24,19 @@ updates:
       # Reusable workflow of an untagged repository: every commit there would open a pull request here.
       - dependency-name: "DamienHarper/auditor-docs*"
 
+  # Same for the maintenance branch: Dependabot only reads the configuration of the default branch
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    target-branch: "4.x"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+
   # Maintain dependencies for Composer
   - package-ecosystem: "composer"
     directory: "/"
