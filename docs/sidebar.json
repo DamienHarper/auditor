@@ -45,6 +45,11 @@
       },
       {
         "type": "doc",
+        "id": "concepts/revert",
+        "label": "Reverting an action"
+      },
+      {
+        "type": "doc",
         "id": "querying/index",
         "label": "Reading audits"
       }

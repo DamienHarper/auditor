@@ -130,6 +130,10 @@ Attributes live in `src/Attribute/`:
 
 `HistoryGrouper` groups entries into `HistoryItem`s (one per transaction, or a custom key), `ChangeExtractor` turns entries into `Change`s (`ChangeKind`), `BlameOrigin` tells a web request from a command, a worker, an AI agent (`BlameContext::agent()`, `HistoryItem::$agent`) or the system. A new case of `BlameOrigin` needs a condition in the `BlameOriginFilter` of both providers and texts in both viewers. `BlameContextStack` keeps the contexts of each fiber apart. `Entry::$entity`, `Entry::$rootPath` and `Entry::getSortKey()` support readers that merge several audit tables. See `docs/history.md`.
 
+### Reverts (`src/Revert/`)
+
+`RevertPlanner` turns the entries of transactions into a `RevertPlan` (`RevertOperation`s, `Obstacle`s, notices): it walks the entries of each object backward from its current state, read through `RevertStoreInterface`, and compares the result with that state. `ConflictStrategy::Skip` turns the obstacles of the planner into notices, `Overwrite` lifts the conflicts only; the obstacles a provider adds while it prepares the writes (`RevertPlan::with()`: `MissingValue`, `Referenced`) always prevent the revert. `ReverterInterface` is implemented by the providers, which write the plan through the ORM in a `BlameContext::revert()` context. `PlanDescriber` renders a plan for the commands; the messages of the obstacles are in English, the viewers translate by `ObstacleKind` (a new case needs texts in both viewers). See `docs/concepts/revert.md`.
+
 ### Provider contracts
 
 `src/Provider/Service/` defines the service interfaces. Both are empty marker interfaces extending `ServiceInterface` (`getName()` only; `AbstractService` implements it):

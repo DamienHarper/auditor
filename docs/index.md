@@ -148,6 +148,7 @@ Database support depends on the provider used. Via **DoctrineProvider**:
 - [Building a Custom Provider](providers/custom-provider.md)
 - [Querying Audits](querying/index.md)
 - [Histories](history.md)
+- [Reverting an action](concepts/revert.md)
 - [Extra Data](extra-data.md)
 - [API Reference](api/index.md)
 

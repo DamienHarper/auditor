@@ -1,0 +1,66 @@
+<?php
+
+declare(strict_types=1);
+
+namespace DH\Auditor\Tests\Revert;
+
+use DH\Auditor\Model\Entry;
+use DH\Auditor\Revert\Field;
+use DH\Auditor\Revert\FieldKind;
+use DH\Auditor\Revert\ObjectState;
+use DH\Auditor\Revert\Reference;
+use DH\Auditor\Revert\RevertStoreInterface;
+
+/**
+ * A store of posts, authors and tags.
+ *
+ * @internal
+ */
+final class InMemoryRevertStore implements RevertStoreInterface
+{
+    /** @var array<string, ObjectState> */
+    public array $objects = [];
+
+    /** @var list<Entry> */
+    public array $entries = [];
+
+    /** @var list<string> "Post#1.tags.Tag#2" */
+    public array $links = [];
+
+    public function load(Reference $object): ?ObjectState
+    {
+        return $this->objects[(string) $object] ?? null;
+    }
+
+    public function field(string $class, string $field): ?Field
+    {
+        return match ($field) {
+            'title', 'status', 'price' => new Field(FieldKind::Value),
+            'meta' => new Field(FieldKind::Json),
+            'options' => new Field(FieldKind::Json, false),
+            'author' => new Field(FieldKind::Association),
+            'secret' => new Field(FieldKind::Masked),
+            'picture' => new Field(FieldKind::Unreadable),
+            default => null,
+        };
+    }
+
+    public function isLinked(Reference $object, string $field, Reference $target): ?bool
+    {
+        return 'tags' === $field ? \in_array($object.'.'.$field.'.'.$target, $this->links, true) : null;
+    }
+
+    public function isAudited(string $class): bool
+    {
+        return 'Comment' !== $class;
+    }
+
+    public function history(Reference $object): iterable
+    {
+        foreach ($this->entries as $entry) {
+            if ($entry->objectId === $object->id && ($entry->getDiffSource()['class'] ?? null) === $object->class) {
+                yield $entry;
+            }
+        }
+    }
+}

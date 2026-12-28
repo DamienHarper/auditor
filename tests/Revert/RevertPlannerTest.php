@@ -1,0 +1,440 @@
+<?php
+
+declare(strict_types=1);
+
+namespace DH\Auditor\Tests\Revert;
+
+use DH\Auditor\Exception\RevertException;
+use DH\Auditor\Model\Entry;
+use DH\Auditor\Revert\ConflictStrategy;
+use DH\Auditor\Revert\ObjectState;
+use DH\Auditor\Revert\Obstacle;
+use DH\Auditor\Revert\ObstacleKind;
+use DH\Auditor\Revert\Reference;
+use DH\Auditor\Revert\RevertOperation;
+use DH\Auditor\Revert\RevertPlan;
+use DH\Auditor\Revert\RevertPlanner;
+use PHPUnit\Framework\Attributes\Small;
+use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * @internal
+ */
+#[Small]
+final class RevertPlannerTest extends TestCase
+{
+    private InMemoryRevertStore $store;
+
+    private int $lastId = 0;
+
+    protected function setUp(): void
+    {
+        $this->store = new InMemoryRevertStore();
+    }
+
+    public function testAnUpdateIsUndone(): void
+    {
+        $this->post(['title' => 'New', 'status' => 'draft']);
+        $plan = $this->plan([$this->update(['title' => ['old' => 'Old', 'new' => 'New']])]);
+
+        $this->assertTrue($plan->isExecutable());
+        $this->assertSame([['update', 'Post#1', ['title' => 'Old']]], $this->summary($plan));
+        $this->assertSame(['title' => 'New'], $plan->operations[0]->previous);
+        $this->assertSame('My post', $plan->operations[0]->label);
+        $this->assertSame(['tx'], $plan->transactionIds);
+    }
+
+    public function testSeveralEntriesOfAnObjectMakeOneOperation(): void
+    {
+        $this->post(['title' => 'C', 'price' => 2]);
+        $plan = $this->plan([
+            $this->update(['title' => ['old' => 'A', 'new' => 'B'], 'price' => ['old' => 1, 'new' => 2]]),
+            $this->update(['title' => ['old' => 'B', 'new' => 'C']]),
+        ]);
+
+        $this->assertSame([['update', 'Post#1', ['title' => 'A', 'price' => 1]]], $this->summary($plan));
+    }
+
+    public function testALabelledValueLosesItsLabel(): void
+    {
+        $this->post(['status' => 2]);
+        $plan = $this->plan([$this->update(['status' => ['old' => ['value' => 1, 'label' => 'Draft'], 'new' => ['value' => 2, 'label' => 'Published']]])]);
+
+        $this->assertSame([['update', 'Post#1', ['status' => 1]]], $this->summary($plan));
+    }
+
+    public function testAnAssociationIsAReference(): void
+    {
+        $this->store->objects['Author#7'] = new ObjectState([]);
+        $this->post(['author' => new Reference('Author', '8')]);
+        $plan = $this->plan([$this->update(['author' => [
+            'old' => ['uuid' => 7, 'pkName' => 'uuid', 'class' => 'Author', 'label' => 'Ann'],
+            'new' => ['id' => 8, 'class' => 'Author', 'label' => 'Bob'],
+        ]])]);
+
+        $this->assertSame(['author'], array_keys($plan->operations[0]->values));
+        $this->assertSame('Author#7', (string) $plan->operations[0]->values['author']);
+    }
+
+    public function testAMissingReferenceIsAnObstacle(): void
+    {
+        $this->post(['title' => 'New', 'author' => null]);
+        $entry = $this->update(['title' => ['old' => 'Old', 'new' => 'New'], 'author' => ['old' => ['id' => 7, 'class' => 'Author'], 'new' => null]]);
+
+        $plan = $this->plan([$entry]);
+        $this->assertSame([ObstacleKind::ReferenceMissing], $this->kinds($plan->obstacles));
+        $this->assertSame('author', $plan->obstacles[0]->field);
+
+        $plan = $this->plan([$entry], ConflictStrategy::Skip);
+        $this->assertSame([['update', 'Post#1', ['title' => 'Old']]], $this->summary($plan));
+        $this->assertSame([ObstacleKind::ReferenceMissing], $this->kinds($plan->notices));
+    }
+
+    public function testAJsonColumnKeepsWhatChangedSinceElsewhereInIt(): void
+    {
+        $this->post(['meta' => ['size' => 'L', 'added' => 'since']]);
+        $plan = $this->plan([$this->update(['meta' => ['size' => ['old' => 'M', 'new' => 'L']]], ['meta'])]);
+
+        $this->assertSame([['update', 'Post#1', ['meta' => ['size' => 'M', 'added' => 'since']]]], $this->summary($plan));
+    }
+
+    public function testAJsonColumnThatWasEmptyIsEmptyAgain(): void
+    {
+        $this->post(['meta' => ['size' => 'L'], 'options' => ['size' => 'L']]);
+        $change = ['size' => ['new' => 'L']];
+        $plan = $this->plan([$this->update(['meta' => $change, 'options' => $change], ['meta', 'options'])]);
+
+        $this->assertSame([['update', 'Post#1', ['meta' => null, 'options' => []]]], $this->summary($plan));
+    }
+
+    public function testAJsonColumnReplacedByAScalarIsAConflict(): void
+    {
+        $this->post(['meta' => 'text']);
+        $plan = $this->plan([$this->update(['meta' => ['size' => ['old' => 'M', 'new' => 'L']]], ['meta'])]);
+
+        $this->assertSame([ObstacleKind::Conflict], $this->kinds($plan->obstacles));
+    }
+
+    public function testAFieldChangedSinceIsAConflict(): void
+    {
+        $this->post(['title' => 'Since', 'price' => 2]);
+        $entry = $this->update(['title' => ['old' => 'Old', 'new' => 'New'], 'price' => ['old' => 1, 'new' => 2]]);
+
+        $plan = $this->plan([$entry]);
+        $this->assertFalse($plan->isExecutable());
+        $this->assertSame([ObstacleKind::Conflict], $this->kinds($plan->obstacles));
+        $this->assertSame('Post#1 (title): it was changed since.', $plan->obstacles[0]->message);
+        $this->assertSame('The action cannot be reverted: Post#1 (title): it was changed since.', new RevertException($plan)->getMessage());
+
+        $plan = $this->plan([$entry], ConflictStrategy::Skip);
+        $this->assertTrue($plan->isExecutable());
+        $this->assertSame([['update', 'Post#1', ['price' => 1]]], $this->summary($plan));
+        $this->assertSame([ObstacleKind::Conflict], $this->kinds($plan->notices));
+
+        $plan = $this->plan([$entry], ConflictStrategy::Overwrite);
+        $this->assertTrue($plan->isExecutable());
+        $this->assertSame([['update', 'Post#1', ['title' => 'Old', 'price' => 1]]], $this->summary($plan));
+    }
+
+    public function testAnActionAlreadyRevertedLeavesNothingToDo(): void
+    {
+        $this->post(['title' => 'Old']);
+        $plan = $this->plan([$this->update(['title' => ['old' => 'Old', 'new' => 'New']])]);
+
+        $this->assertTrue($plan->isEmpty());
+        $this->assertFalse($plan->isExecutable());
+        $this->assertSame([], $plan->obstacles);
+    }
+
+    public function testAnObjectDeletedSinceIsAnObstacle(): void
+    {
+        $entry = $this->update(['title' => ['old' => 'Old', 'new' => 'New']]);
+
+        $this->assertSame([ObstacleKind::ObjectMissing], $this->kinds($this->plan([$entry])->obstacles));
+        $this->assertSame([ObstacleKind::ObjectMissing], $this->kinds($this->plan([$entry], ConflictStrategy::Overwrite)->obstacles), 'Nothing to overwrite.');
+        $plan = $this->plan([$entry], ConflictStrategy::Skip);
+        $this->assertTrue($plan->isEmpty());
+        $this->assertSame([], $plan->obstacles);
+    }
+
+    #[TestWith(['secret', ObstacleKind::MaskedValue])]
+    #[TestWith(['picture', ObstacleKind::UnreadableValue])]
+    #[TestWith(['gone', ObstacleKind::UnknownField])]
+    public function testAValueTheEntriesDoNotHold(string $field, ObstacleKind $kind): void
+    {
+        $this->post(['title' => 'New', $field => 'x']);
+        $entry = $this->update(['title' => ['old' => 'Old', 'new' => 'New'], $field => ['old' => '***', 'new' => '***']]);
+
+        $this->assertSame([$kind], $this->kinds($this->plan([$entry])->obstacles));
+        $this->assertSame([$kind], $this->kinds($this->plan([$entry], ConflictStrategy::Overwrite)->obstacles));
+        $plan = $this->plan([$entry], ConflictStrategy::Skip);
+        $this->assertSame([['update', 'Post#1', ['title' => 'Old']]], $this->summary($plan));
+        $this->assertSame([$kind], $this->kinds($plan->notices));
+    }
+
+    public function testACreationIsUndoneByADeletion(): void
+    {
+        $this->post(['title' => 'New', 'meta' => ['a' => 1], 'status' => null]);
+        $plan = $this->plan([
+            $this->entry('insert', ['title' => ['old' => null, 'new' => 'Draft'], 'meta' => ['a' => ['new' => 1]], 'secret' => ['old' => null, 'new' => '***']], ['deep_diffs' => ['meta']]),
+            $this->update(['title' => ['old' => 'Draft', 'new' => 'New']]),
+        ]);
+
+        $this->assertSame([['delete', 'Post#1', []]], $this->summary($plan));
+        $this->assertSame('New', $plan->operations[0]->previous['title']);
+    }
+
+    public function testAnObjectChangedSinceItsCreationIsNotDeleted(): void
+    {
+        $this->post(['title' => 'Since']);
+        $entry = $this->entry('insert', ['title' => ['old' => null, 'new' => 'New']]);
+
+        $this->assertSame([ObstacleKind::Conflict], $this->kinds($this->plan([$entry])->obstacles));
+        $this->assertTrue($this->plan([$entry], ConflictStrategy::Skip)->isEmpty());
+        $this->assertSame([['delete', 'Post#1', []]], $this->summary($this->plan([$entry], ConflictStrategy::Overwrite)));
+    }
+
+    public function testAFieldFilledSinceTheCreationIsAConflict(): void
+    {
+        $this->post(['title' => 'New', 'status' => 'since']);
+        $insert = $this->entry('insert', ['title' => ['old' => null, 'new' => 'New']]);
+        $this->update(['status' => ['old' => null, 'new' => 'since']]);
+
+        $this->assertSame([ObstacleKind::Conflict], $this->kinds($this->plan([$insert])->obstacles));
+    }
+
+    public function testALinkMadeSinceTheCreationIsAConflict(): void
+    {
+        $this->post(['title' => 'New']);
+        $insert = $this->entry('insert', ['title' => ['old' => null, 'new' => 'New']]);
+        $this->link('associate', 2);
+
+        $this->assertSame([ObstacleKind::Conflict], $this->kinds($this->plan([$insert])->obstacles));
+    }
+
+    public function testWhatWasUndoneSinceTheCreationIsNoConflict(): void
+    {
+        $this->post(['title' => 'New', 'status' => null]);
+        $insert = $this->entry('insert', ['title' => ['old' => null, 'new' => 'New']]);
+        $this->update(['title' => ['old' => 'New', 'new' => 'B'], 'status' => ['old' => null, 'new' => 'since']]);
+        $this->update(['title' => ['old' => 'B', 'new' => 'New'], 'status' => ['old' => 'since', 'new' => null]]);
+        $this->entry('remove', []);
+        $this->entry('insert', ['title' => ['old' => null, 'new' => 'New']]);
+
+        $this->assertSame([['delete', 'Post#1', []]], $this->summary($this->plan([$insert])));
+    }
+
+    public function testASnapshotIsNoCreation(): void
+    {
+        $this->post(['title' => 'A']);
+        $plan = $this->plan([$this->entry('insert', ['title' => ['old' => null, 'new' => 'A']], ['snapshot' => true])]);
+
+        $this->assertTrue($plan->isEmpty());
+    }
+
+    public function testADeletedObjectIsCreatedAgainFromItsSnapshot(): void
+    {
+        $plan = $this->plan([$this->entry('remove', ['title' => ['old' => 'A', 'new' => null], 'status' => ['old' => null, 'new' => null], 'picture' => ['old' => null, 'new' => null], 'gone' => ['old' => null, 'new' => null]])], ConflictStrategy::Skip);
+
+        $this->assertSame([ObstacleKind::UnknownField], $this->kinds($plan->notices), 'An empty picture is known.');
+        $this->assertSame([['create', 'Post#1', ['picture' => null, 'status' => null, 'title' => 'A']]], $this->summary($plan));
+    }
+
+    public function testADeletedObjectIsCreatedAgainFromItsHistory(): void
+    {
+        $this->entry('insert', ['title' => ['old' => null, 'new' => 'Former object of the same id'], 'price' => ['old' => null, 'new' => 9]]);
+        $this->entry('remove', []);
+        $this->entry('insert', ['title' => ['old' => null, 'new' => 'A'], 'meta' => ['a' => ['new' => 1]]], ['deep_diffs' => ['meta']]);
+        $this->update(['title' => ['old' => 'A', 'new' => 'B'], 'meta' => ['b' => ['new' => 2]]], ['meta']);
+        $update = $this->update(['title' => ['old' => 'B', 'new' => 'C']]);
+        $removal = $this->entry('remove', []);
+        $this->entry('insert', ['title' => ['old' => null, 'new' => 'Later']]);
+
+        $this->assertSame([['create', 'Post#1', ['meta' => ['a' => 1, 'b' => 2], 'title' => 'C']]], $this->summary($this->plan([$removal])));
+        $this->assertSame([['create', 'Post#1', ['meta' => ['a' => 1, 'b' => 2], 'title' => 'B']]], $this->summary($this->plan([$update, $removal])), 'Its last update is undone too.');
+    }
+
+    public function testAMaskedValueOfTheHistoryIsReported(): void
+    {
+        $this->entry('insert', ['title' => ['old' => null, 'new' => 'A'], 'secret' => ['old' => null, 'new' => '***']]);
+        $removal = $this->entry('remove', []);
+
+        $this->assertSame([ObstacleKind::MaskedValue], $this->kinds($this->plan([$removal])->obstacles));
+        $this->assertSame([['create', 'Post#1', ['title' => 'A']]], $this->summary($this->plan([$removal], ConflictStrategy::Skip)));
+    }
+
+    public function testADeletedObjectWithoutKnownStateIsAnObstacle(): void
+    {
+        $this->update(['title' => ['old' => 'A', 'new' => 'B']]);
+        $removal = $this->entry('remove', []);
+
+        $this->assertSame([ObstacleKind::UnknownState], $this->kinds($this->plan([$removal])->obstacles));
+        $this->assertTrue($this->plan([$removal], ConflictStrategy::Skip)->isEmpty());
+    }
+
+    public function testASoftDeletedObjectIsRestored(): void
+    {
+        $this->store->objects['Post#1'] = new ObjectState(['title' => 'A'], true);
+
+        $this->assertSame([['restore', 'Post#1', []]], $this->summary($this->plan([$this->entry('remove', [])])));
+    }
+
+    public function testAnObjectThatExistsAgainIsLeftAsItIs(): void
+    {
+        $this->post(['title' => 'Again']);
+
+        $this->assertTrue($this->plan([$this->entry('remove', ['title' => ['old' => 'A', 'new' => null]])])->isEmpty());
+    }
+
+    public function testObjectsDeletedTogetherAreCreatedTogether(): void
+    {
+        $plan = $this->plan([
+            $this->entry('remove', ['author' => ['old' => ['id' => 7, 'class' => 'Author'], 'new' => null]]),
+            $this->entry('remove', ['title' => ['old' => 'Ann', 'new' => null]], source: ['id' => 7, 'class' => 'Author', 'label' => 'Ann']),
+        ]);
+
+        $this->assertSame([], $plan->obstacles);
+        $this->assertSame(['Author#7', 'Post#1'], array_column($this->summary($plan), 1), 'The objects changed last come first.');
+    }
+
+    public function testLinksAreUndone(): void
+    {
+        $this->post([]);
+        $this->store->objects['Tag#2'] = $this->store->objects['Tag#3'] = new ObjectState([]);
+        $this->store->links = ['Post#1.tags.Tag#2'];
+        $plan = $this->plan([$this->link('associate', 2), $this->link('dissociate', 3)]);
+
+        $this->assertSame([['link', 'Post#1', 'tags', 'Tag#3'], ['unlink', 'Post#1', 'tags', 'Tag#2']], array_map(
+            static fn (RevertOperation $operation): array => [$operation->kind->value, (string) $operation->object, $operation->field, (string) $operation->target],
+            $plan->operations,
+        ));
+    }
+
+    public function testALinkMadeAndRemovedIsNotTouched(): void
+    {
+        $this->post([]);
+        $this->store->objects['Tag#2'] = new ObjectState([]);
+
+        $this->assertTrue($this->plan([$this->link('associate', 2), $this->link('dissociate', 2)])->isEmpty());
+        $this->assertTrue($this->plan([$this->link('associate', 2)])->isEmpty(), 'Already removed.');
+    }
+
+    public function testALinkToAMissingObjectIsAnObstacle(): void
+    {
+        $this->post([]);
+
+        $this->assertSame([ObstacleKind::ReferenceMissing], $this->kinds($this->plan([$this->link('dissociate', 2)])->obstacles));
+    }
+
+    public function testTheLinksOfADeletedObjectGoWithIt(): void
+    {
+        $this->post(['title' => 'A']);
+        $this->store->links = ['Post#1.tags.Tag#2'];
+        $plan = $this->plan([$this->entry('insert', ['title' => ['old' => null, 'new' => 'A']]), $this->link('associate', 2)]);
+
+        $this->assertSame([['delete', 'Post#1', []]], $this->summary($plan));
+    }
+
+    public function testALinkThatCannotBeRead(): void
+    {
+        $this->post([]);
+
+        $this->assertSame([ObstacleKind::Unsupported], $this->kinds($this->plan([$this->link('dissociate', 2, null)])->obstacles));
+        $this->assertSame([ObstacleKind::UnknownField], $this->kinds($this->plan([$this->link('dissociate', 2, 'gone')])->obstacles));
+        $this->assertSame([], $this->plan([$this->link('dissociate', 2, 'gone', ['is_owning_side' => false])])->obstacles, 'The entry of the owning side tells it.');
+    }
+
+    public function testTheOtherSideOfAToOneAssociation(): void
+    {
+        $this->post([]);
+        $entry = fn (string $class): Entry => $this->entry('associate', null, ['target' => ['id' => 5, 'class' => $class], 'is_owning_side' => false], ['id' => 1, 'class' => 'Post', 'field' => 'items']);
+
+        $this->assertSame([], $this->plan([$entry('Tag')])->obstacles, 'The entry of the target tells it.');
+        $this->assertSame([ObstacleKind::NotAudited], $this->kinds($this->plan([$entry('Comment')])->obstacles));
+    }
+
+    public function testAnEntryOfAnOlderFormatIsRefused(): void
+    {
+        $this->post(['title' => 'New']);
+        $entry = Entry::fromArray(['id' => 1, 'entity' => 'Post', 'type' => 'update', 'object_id' => '1', 'diffs' => '{"title":{"old":"A","new":"New"}}']);
+
+        $this->assertSame([ObstacleKind::Unsupported], $this->kinds($this->plan([$entry])->obstacles));
+    }
+
+    public function testAnUnknownOperationIsRefused(): void
+    {
+        $this->post([]);
+
+        $this->assertSame([ObstacleKind::Unsupported], $this->kinds($this->plan([$this->entry('merge', [])])->obstacles));
+    }
+
+    /**
+     * @param array<string, mixed> $values
+     */
+    private function post(array $values): void
+    {
+        $this->store->objects['Post#1'] = new ObjectState($values);
+    }
+
+    /**
+     * @param array<string, mixed> $changes
+     * @param list<string>         $deepDiffs
+     */
+    private function update(array $changes, array $deepDiffs = []): Entry
+    {
+        return $this->entry('update', $changes, ['deep_diffs' => $deepDiffs]);
+    }
+
+    /**
+     * @param array<string, mixed> $diffs
+     */
+    private function link(string $type, int $tag, ?string $field = 'tags', array $diffs = []): Entry
+    {
+        return $this->entry($type, null, $diffs + ['target' => ['id' => $tag, 'class' => 'Tag'], 'is_owning_side' => true, 'join_table' => 'post_tag'], ['id' => 1, 'class' => 'Post', 'label' => 'My post', 'field' => $field]);
+    }
+
+    /**
+     * @param null|array<string, mixed> $changes
+     * @param array<string, mixed>      $diffs
+     * @param array<string, mixed>      $source
+     */
+    private function entry(string $type, ?array $changes, array $diffs = [], array $source = ['id' => 1, 'class' => 'Post', 'label' => 'My post']): Entry
+    {
+        return $this->store->entries[] = Entry::fromArray([
+            'id' => ++$this->lastId,
+            'schema_version' => 2,
+            'type' => $type,
+            'object_id' => (string) $source['id'],
+            'transaction_id' => 'tx',
+            'diffs' => json_encode(['source' => $source] + (null === $changes ? [] : ['changes' => $changes]) + $diffs, JSON_THROW_ON_ERROR),
+            'created_at' => new \DateTimeImmutable('2026-01-01 00:00:'.$this->lastId),
+        ]);
+    }
+
+    /**
+     * @param list<Entry> $entries
+     */
+    private function plan(array $entries, ConflictStrategy $strategy = ConflictStrategy::Refuse): RevertPlan
+    {
+        return new RevertPlanner($this->store)->plan($entries, ['tx'], $strategy);
+    }
+
+    /**
+     * @return list<array{string, string, array<string, mixed>}>
+     */
+    private function summary(RevertPlan $plan): array
+    {
+        return array_map(static fn (RevertOperation $operation): array => [$operation->kind->value, (string) $operation->object, $operation->values], $plan->operations);
+    }
+
+    /**
+     * @param list<Obstacle> $obstacles
+     *
+     * @return list<ObstacleKind>
+     */
+    private function kinds(array $obstacles): array
+    {
+        return array_column($obstacles, 'kind');
+    }
+}

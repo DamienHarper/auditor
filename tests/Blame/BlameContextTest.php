@@ -87,4 +87,15 @@ final class BlameContextTest extends TestCase
 
         new BlameContext(' ');
     }
+
+    public function testRevertKeepsTheUserItRunsAs(): void
+    {
+        $user = new User('7', 'julie');
+
+        $context = BlameContext::revert(['T1', 'T2'], new BlameContext('console', 'audit:revert', user: $user));
+
+        $this->assertSame($user, $context->user);
+        $this->assertSame(['type' => 'revert', 'label' => 'T1', 'data' => ['transactions' => ['T1', 'T2']]], $context->toArray());
+        $this->assertNull(BlameContext::revert(['T1'])->user);
+    }
 }

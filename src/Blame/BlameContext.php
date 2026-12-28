@@ -18,6 +18,9 @@ use DH\Auditor\User\UserInterface;
  */
 final readonly class BlameContext
 {
+    /** Type of the context of a revert. */
+    public const string REVERT = 'revert';
+
     /**
      * @param string               $type  kind of context, such as "import", "console", "messenger" or "api_token"
      * @param null|string          $label human readable label, such as "Import batch #42"
@@ -70,6 +73,18 @@ final readonly class BlameContext
             ),
             $user ?? $within?->user,
         );
+    }
+
+    /**
+     * Context of the changes that revert an action.
+     *
+     * @param list<string> $transactionIds the transactions reverted
+     * @param null|self    $within         context the revert runs in, usually BlameContextStack::current(): its user is
+     *                                     taken over
+     */
+    public static function revert(array $transactionIds, ?self $within = null): self
+    {
+        return new self(self::REVERT, $transactionIds[0] ?? null, ['transactions' => $transactionIds], $within?->user);
     }
 
     /**
