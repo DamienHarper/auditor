@@ -128,7 +128,7 @@ Attributes live in `src/Attribute/`:
 
 ### Histories (`src/History/`)
 
-`HistoryGrouper` groups entries into `HistoryItem`s (one per transaction, or a custom key), `ChangeExtractor` turns entries into `Change`s (`ChangeKind`), `BlameOrigin` tells a web request from a command, a worker or the system. `Entry::$entity`, `Entry::$rootPath` and `Entry::getSortKey()` support readers that merge several audit tables. See `docs/history.md`.
+`HistoryGrouper` groups entries into `HistoryItem`s (one per transaction, or a custom key), `ChangeExtractor` turns entries into `Change`s (`ChangeKind`), `BlameOrigin` tells a web request from a command, a worker, an AI agent (`BlameContext::agent()`, `HistoryItem::$agent`) or the system. A new case of `BlameOrigin` needs a condition in the `BlameOriginFilter` of both providers and texts in both viewers. `BlameContextStack` keeps the contexts of each fiber apart. `Entry::$entity`, `Entry::$rootPath` and `Entry::getSortKey()` support readers that merge several audit tables. See `docs/history.md`.
 
 ### Provider contracts
 
