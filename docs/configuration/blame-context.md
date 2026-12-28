@@ -1,5 +1,5 @@
 ---
-description: Record how a change was made (an import, a console command, a Messenger message) with BlameContext and BlameContextStack, written in the via key of the blame.
+description: Record how a change was made (an import, a console command, a Messenger message, an AI agent) with BlameContext and BlameContextStack, written in the via key of the blame.
 ---
 
 # Blame Context
@@ -45,6 +45,44 @@ new BlameContext(
 The `user` lets a background process blame the person it acts for, such as the user who dispatched a message,
 instead of the process itself. The IP address and firewall still come from the security provider.
 
+## 🤖 AI agents
+
+A change made by a tool that an AI agent called has two authors: the agent, and the person it acts for.
+`BlameContext::agent()` (auditor 5.4) writes the first in `via` and leaves the second in the blame:
+
+```php
+use DH\Auditor\Blame\BlameContext;
+
+$context = BlameContext::agent(
+    name: 'support',
+    tool: 'refund_order',        // optional: the tool the agent called
+    call: 'call_8f2',            // optional: identifier of the tool call
+    run: $conversationId,        // optional: identifier of what the agent was asked to do
+    within: $stack->current(),   // optional: the context the agent runs in
+);
+
+$stack->run($context, fn () => $tool->refund($order));
+```
+
+```json
+{
+  "username": "julie",
+  "via": { "type": "agent", "label": "support", "data": { "tool": "refund_order", "call": "call_8f2", "run": "0197…" } }
+}
+```
+
+- `within` hands over what the innermost context would hide: the user of a message handled by a worker, and the `run`
+  of the agent that called this one. All the changes started by one request to an agent share one `run`.
+- The arguments of the tool are not written: they may hold personal data.
+- `BlameOrigin::Agent` is the origin of these entries, and `$historyItem->agent` the name of the agent.
+
+`auditor-bundle` pushes this context around the tools of Symfony AI, and `auditor-laravel` around those of Laravel AI.
+For any other way in (your own MCP server, another agent library), push it yourself where the tool runs.
+
+> [!NOTE]
+> The name of the agent and its identifiers come from the application, not from the model. The entry tells which agent
+> called the tool, not whether the person approved it.
+
 ## 📚 The blame context stack
 
 Contexts are pushed on a stack held by the auditor configuration; the audit entries get the **current** one
@@ -72,6 +110,9 @@ $stack->run(new BlameContext('import', 'Import batch #42'), function () use ($en
 > Prefer `run()`: a context pushed and never popped (because of an exception) would be written in the audit
 > entries of every following flush. In long-running processes (Messenger workers, FrankenPHP or RoadRunner
 > workers), call `reset()` between two units of work. `auditor-bundle` does it for you.
+
+Contexts pushed in a [fiber](https://www.php.net/fiber) are only seen by that fiber: tools that run concurrently, one per
+fiber, do not get the context of one another. A fiber that pushed none sees the contexts pushed outside of any fiber.
 
 The context is captured **when the entities are flushed**, not when the audit entries are written: a context
 popped before the database transaction is committed still applies to the flushes made while it was current.

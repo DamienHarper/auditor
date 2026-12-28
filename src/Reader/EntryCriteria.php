@@ -22,7 +22,8 @@ use DH\Auditor\Tests\Reader\EntryCriteriaTest;
  * - changedFields: fields changed by the entries (storage support may be needed)
  * - transactionId: entries written by one transaction
  * - since (inclusive) and until (exclusive): bounds of the creation date of the entries
- * - origins: where the changes came from (BlameOrigin values: "http", "console", "messenger", "system")
+ * - origins: where the changes came from (BlameOrigin values: "http", "console", "messenger", "agent",
+ *   "system")
  * - anonymous: only the entries made without user (no blame id); cannot be combined with blameIds nor impersonation
  * - impersonated and impersonatorId: only the entries made while a user impersonated another one (switch user), by
  *   any impersonator, or by the one of that id

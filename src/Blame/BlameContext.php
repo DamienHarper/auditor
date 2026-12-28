@@ -4,11 +4,12 @@ declare(strict_types=1);
 
 namespace DH\Auditor\Blame;
 
+use DH\Auditor\History\BlameOrigin;
 use DH\Auditor\Tests\Blame\BlameContextTest;
 use DH\Auditor\User\UserInterface;
 
 /**
- * Describes how a change was made (an import, a console command, a message handler, an API token…).
+ * Describes how a change was made (an import, a console command, a message handler, an AI agent, an API token…).
  *
  * Pushed on the BlameContextStack, it is written in the `via` key of the `blame` JSON of every audit entry
  * of the flushes run while it is the current context.
@@ -32,6 +33,43 @@ final readonly class BlameContext
         if ('' === mb_trim($type)) {
             throw new \InvalidArgumentException('The type of a blame context cannot be empty.');
         }
+    }
+
+    /**
+     * Context of the changes made by an AI agent, through one of its tools. The blamed user stays the person the agent
+     * acts for: the one of the user provider, unless a user is given here or by the enclosing context.
+     *
+     * The arguments of the tool are not taken: they may hold personal data.
+     *
+     * @param string             $name   name of the agent
+     * @param null|string        $tool   name of the tool the agent called
+     * @param null|string        $call   identifier of the tool call
+     * @param null|string        $run    identifier of what the agent was asked to do (its run, or its conversation): the
+     *                                   changes of all its tool calls are found by it. The changes of an agent called
+     *                                   by another one keep the run of the first one
+     * @param null|self          $within context the agent runs in, usually BlameContextStack::current(): only the
+     *                                   innermost context is written, so its user and its run are taken over
+     * @param null|UserInterface $user   user the agent acts for
+     */
+    public static function agent(
+        string $name,
+        ?string $tool = null,
+        ?string $call = null,
+        ?string $run = null,
+        ?self $within = null,
+        ?UserInterface $user = null,
+    ): self {
+        $enclosingRun = BlameOrigin::AGENT_CONTEXT === $within?->type ? $within->data['run'] ?? null : null;
+
+        return new self(
+            BlameOrigin::AGENT_CONTEXT,
+            $name,
+            array_filter(
+                ['tool' => $tool, 'call' => $call, 'run' => $enclosingRun ?? $run],
+                static fn (mixed $value): bool => null !== $value && '' !== $value,
+            ),
+            $user ?? $within?->user,
+        );
     }
 
     /**

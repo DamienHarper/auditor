@@ -62,6 +62,13 @@ final class HistoryItem
     }
 
     /**
+     * Name of the AI agent that made the change, for the author, null when no agent did.
+     */
+    public ?string $agent {
+        get => BlameOrigin::Agent === $this->origin ? $this->via['label'] ?? null : null;
+    }
+
+    /**
      * @var null|list<Change>
      */
     private ?array $changes = null;

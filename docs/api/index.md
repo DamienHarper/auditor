@@ -541,6 +541,7 @@ final class HistoryItem
     public ?array $impersonator;               // user who impersonated the author, if any
     public BlameOrigin $origin;
     public ?array $via;
+    public ?string $agent;                     // name of the AI agent that made the change, if any
     public function getChanges(): array;       // list<Change>, chronological
     public function getMainChange(): ?Change;
     public function getTransactionIds(): array;
@@ -592,6 +593,7 @@ enum BlameOrigin: string
     case Http = 'http';
     case Console = 'console';
     case Messenger = 'messenger';
+    case Agent = 'agent';
     case System = 'system';
 }
 ```

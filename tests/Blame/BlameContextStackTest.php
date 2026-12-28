@@ -84,6 +84,69 @@ final class BlameContextStackTest extends TestCase
         $this->assertTrue($stack->isEmpty(), 'A context pushed and not popped by the callback does not leak.');
     }
 
+    public function testAFiberKeepsItsOwnContexts(): void
+    {
+        $stack = new BlameContextStack();
+        $outer = new BlameContext('console');
+        $stack->push($outer);
+        $seen = [];
+
+        $tool = static function (string $name) use ($stack, &$seen): \Fiber {
+            return new \Fiber(static function () use ($stack, $name, &$seen): void {
+                $seen[$name][] = $stack->current()?->label;
+                $stack->run(new BlameContext('agent', $name), static function () use ($stack, $name, &$seen): void {
+                    \Fiber::suspend();
+                    $seen[$name][] = $stack->current()?->label;
+                });
+                $seen[$name][] = $stack->current()?->type;
+            });
+        };
+
+        $first = $tool('first');
+        $second = $tool('second');
+        $first->start();
+        $second->start();
+        $this->assertSame($outer, $stack->current(), 'The contexts of the suspended fibers are not seen outside of them.');
+
+        $first->resume();
+        $second->resume();
+
+        $this->assertSame(['first' => [null, 'first', 'console'], 'second' => [null, 'second', 'console']], $seen, 'Each fiber sees its own context, and the outer one before and after.');
+        $this->assertSame($outer, $stack->current());
+    }
+
+    public function testAFiberWithoutContextPopsTheOuterOne(): void
+    {
+        $stack = new BlameContextStack();
+        $outer = new BlameContext('console');
+        $stack->push($outer);
+
+        $popped = null;
+        new \Fiber(static function () use ($stack, &$popped): void {
+            $popped = $stack->pop();
+        })->start();
+
+        $this->assertSame($outer, $popped);
+        $this->assertTrue($stack->isEmpty());
+    }
+
+    public function testResetEmptiesTheContextsOfTheFibers(): void
+    {
+        $stack = new BlameContextStack();
+        $empty = null;
+        $fiber = new \Fiber(static function () use ($stack, &$empty): void {
+            $stack->push(new BlameContext('agent'));
+            \Fiber::suspend();
+            $empty = $stack->isEmpty();
+        });
+        $fiber->start();
+
+        $stack->reset();
+        $fiber->resume();
+
+        $this->assertTrue($empty);
+    }
+
     public function testReset(): void
     {
         $stack = new BlameContextStack();

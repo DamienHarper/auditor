@@ -42,6 +42,8 @@ final class BlameOriginTest extends TestCase
 
         yield 'messenger wins over firewall' => [['username' => 'alice', 'user_firewall' => 'main', 'via' => ['type' => 'messenger']], BlameOrigin::Messenger];
 
+        yield 'agent wins over firewall' => [['username' => 'alice', 'user_firewall' => 'main', 'via' => ['type' => 'agent', 'label' => 'support']], BlameOrigin::Agent];
+
         yield 'other context with firewall' => [['username' => 'alice', 'user_firewall' => 'main', 'via' => ['type' => 'api_token']], BlameOrigin::Http];
 
         yield 'other context' => [['via' => ['type' => 'import']], BlameOrigin::System];

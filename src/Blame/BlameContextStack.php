@@ -13,18 +13,32 @@ use DH\Auditor\Tests\Blame\BlameContextStackTest;
  * in the audit entries of the following flushes. Long-running processes (Messenger workers, FrankenPHP or RoadRunner
  * workers) must call reset() between two units of work.
  *
+ * The contexts pushed in a fiber are only seen by that fiber: the tools an AI agent runs concurrently, one per fiber,
+ * do not get the context of one another. A fiber that pushed none sees the contexts pushed outside of any fiber, not
+ * those of the fiber that started it (PHP does not tell which one it is).
+ *
  * @see BlameContextStackTest
  */
 final class BlameContextStack
 {
     /**
+     * Contexts pushed outside of any fiber.
+     *
      * @var list<BlameContext>
      */
     private array $contexts = [];
 
+    /**
+     * Contexts pushed in each fiber.
+     *
+     * @var null|\WeakMap<\Fiber<mixed, mixed, mixed, mixed>, list<BlameContext>>
+     */
+    private ?\WeakMap $fiberContexts = null;
+
     public function push(BlameContext $context): void
     {
-        $this->contexts[] = $context;
+        $fiber = \Fiber::getCurrent();
+        $this->set($fiber, [...$this->get($fiber), $context]);
     }
 
     /**
@@ -32,7 +46,12 @@ final class BlameContextStack
      */
     public function pop(): ?BlameContext
     {
-        return array_pop($this->contexts);
+        $fiber = $this->currentFiber();
+        $contexts = $this->get($fiber);
+        $context = array_pop($contexts);
+        $this->set($fiber, $contexts);
+
+        return $context;
     }
 
     /**
@@ -40,7 +59,9 @@ final class BlameContextStack
      */
     public function current(): ?BlameContext
     {
-        return [] === $this->contexts ? null : $this->contexts[array_key_last($this->contexts)];
+        $contexts = $this->get($this->currentFiber());
+
+        return [] === $contexts ? null : $contexts[array_key_last($contexts)];
     }
 
     /**
@@ -54,27 +75,67 @@ final class BlameContextStack
      */
     public function run(BlameContext $context, callable $callback): mixed
     {
+        $fiber = \Fiber::getCurrent();
         $this->push($context);
-        $depth = \count($this->contexts);
+        $depth = \count($this->get($fiber));
 
         try {
             return $callback();
         } finally {
             // contexts pushed and not popped by the callback are dropped together with this one
-            array_splice($this->contexts, $depth - 1);
+            $this->set($fiber, \array_slice($this->get($fiber), 0, $depth - 1));
         }
     }
 
     public function isEmpty(): bool
     {
-        return [] === $this->contexts;
+        return !$this->current() instanceof BlameContext;
     }
 
     /**
-     * Empties the stack.
+     * Empties the stack, for every fiber.
      */
     public function reset(): void
     {
         $this->contexts = [];
+        $this->fiberContexts = null;
+    }
+
+    /**
+     * The running fiber when it pushed contexts, null (outside of any fiber) otherwise.
+     *
+     * @return null|\Fiber<mixed, mixed, mixed, mixed>
+     */
+    private function currentFiber(): ?\Fiber
+    {
+        $fiber = \Fiber::getCurrent();
+
+        return [] === $this->get($fiber) ? null : $fiber;
+    }
+
+    /**
+     * @param null|\Fiber<mixed, mixed, mixed, mixed> $fiber
+     *
+     * @return list<BlameContext>
+     */
+    private function get(?\Fiber $fiber): array
+    {
+        return $fiber instanceof \Fiber ? $this->fiberContexts[$fiber] ?? [] : $this->contexts;
+    }
+
+    /**
+     * @param null|\Fiber<mixed, mixed, mixed, mixed> $fiber
+     * @param list<BlameContext>                      $contexts
+     */
+    private function set(?\Fiber $fiber, array $contexts): void
+    {
+        if (!$fiber instanceof \Fiber) {
+            $this->contexts = $contexts;
+
+            return;
+        }
+
+        $this->fiberContexts ??= new \WeakMap();
+        $this->fiberContexts[$fiber] = $contexts;
     }
 }

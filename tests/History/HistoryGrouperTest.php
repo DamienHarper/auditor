@@ -56,6 +56,7 @@ final class HistoryGrouperTest extends TestCase
         $this->assertSame('alice', $items[1]->username);
         $this->assertSame(1, $items[1]->userId);
         $this->assertSame(BlameOrigin::Http, $items[1]->origin);
+        $this->assertNull($items[1]->agent);
         $this->assertSame('2026-11-23 10:00:01', $items[1]->createdAt->format('Y-m-d H:i:s'));
         $this->assertSame(['T1'], $items[1]->getTransactionIds());
         $this->assertSame(['App\Comment', 'App\Post'], $items[1]->getEntities());

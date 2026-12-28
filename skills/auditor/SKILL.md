@@ -137,8 +137,9 @@ $auditor->getConfiguration()->getBlameContextStack()->run(
 
 Written in `blame.via` (`['type' => ..., 'label' => ..., 'data' => ...]`). Only the innermost context is written.
 Prefer `run()` over `push()`/`pop()`; call `reset()` between messages in long-running workers (the bundle does).
-`BlameContext::$user` blames another user than the user provider's. Contexts of type `console` and `messenger`
-drive `BlameOrigin`.
+`BlameContext::$user` blames another user than the user provider's. Contexts of type `console`, `messenger` and
+`agent` drive `BlameOrigin`. `BlameContext::agent($name, $tool, $call, $run, within: $stack->current())` is the context of
+a tool called by an AI agent; the bundle (Symfony AI) and auditor-laravel (Laravel AI) push it themselves.
 
 ## Reading entries: `DH\Auditor\Model\Entry`
 
