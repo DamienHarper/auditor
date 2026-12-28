@@ -55,6 +55,25 @@ final class BlameContextStack
     }
 
     /**
+     * Pops the given context, and the contexts pushed after it and left on the stack: ends the context of a unit of work
+     * told by two events (a command, a job, a tool). Returns false, and pops nothing, when it is no longer on the stack
+     * (the stack was reset meanwhile).
+     */
+    public function popTo(BlameContext $context): bool
+    {
+        $fiber = $this->currentFiber();
+        $contexts = $this->get($fiber);
+        $key = array_search($context, $contexts, true);
+        if (false === $key) {
+            return false;
+        }
+
+        $this->set($fiber, \array_slice($contexts, 0, $key));
+
+        return true;
+    }
+
+    /**
      * Returns the current context (the last pushed one), or null when the stack is empty.
      */
     public function current(): ?BlameContext

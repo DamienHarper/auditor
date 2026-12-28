@@ -15,6 +15,40 @@ use PHPUnit\Framework\TestCase;
 #[Small]
 final class BlameContextStackTest extends TestCase
 {
+    public function testPopToPopsTheContextsPushedAfterItToo(): void
+    {
+        $stack = new BlameContextStack();
+        $outer = new BlameContext('outer');
+        $context = new BlameContext('job');
+        $stack->push($outer);
+        $stack->push($context);
+        $stack->push(new BlameContext('leaked'));
+
+        $this->assertTrue($stack->popTo($context));
+        $this->assertSame($outer, $stack->current());
+
+        $this->assertFalse($stack->popTo($context), 'It is no longer on the stack.');
+        $this->assertFalse($stack->popTo(new BlameContext('outer')), 'Another context, even alike.');
+        $this->assertSame($outer, $stack->pop(), 'The other contexts are left as they are.');
+        $this->assertTrue($stack->isEmpty());
+    }
+
+    public function testPopToInAFiberLeavesTheOuterContexts(): void
+    {
+        $stack = new BlameContextStack();
+        $outer = new BlameContext('job');
+        $context = new BlameContext('agent');
+        $stack->push($outer);
+
+        new \Fiber(static function () use ($stack, $context): void {
+            $stack->push($context);
+            $stack->popTo($context);
+            $stack->popTo($context);
+        })->start();
+
+        $this->assertSame($outer, $stack->current());
+    }
+
     public function testEmptyByDefault(): void
     {
         $stack = new BlameContextStack();

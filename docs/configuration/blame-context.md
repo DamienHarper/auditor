@@ -102,6 +102,7 @@ $stack->run(new BlameContext('import', 'Import batch #42'), function () use ($en
 | `run(BlameContext $context, callable $callback): mixed` | Pushes the context, runs the callback and pops the context, even if the callback throws |
 | `push(BlameContext $context): void` | Pushes a context |
 | `pop(): ?BlameContext` | Pops the current context |
+| `popTo(BlameContext $context): bool` | Pops a context and the ones left on the stack after it; returns `false`, and pops nothing, when it is no longer there |
 | `current(): ?BlameContext` | Returns the current context, or `null` |
 | `isEmpty(): bool` | Whether no context is set |
 | `reset(): void` | Empties the stack |
