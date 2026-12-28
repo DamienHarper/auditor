@@ -60,8 +60,8 @@ $transaction->getTransactionId();
 | Requirement   | 4.x    | 5.0    |
 |---------------|--------|--------|
 | PHP           | >= 8.4 | >= 8.4 |
-| Symfony       | >= 8.1 | >= 8.1 |
-| `symfony/uid` | -      | ^8.1 (new, installed with auditor) |
+| Symfony       | >= 8.1 | >= 8.1, or 7.4 since 5.4 |
+| `symfony/uid` | -      | ^8.1, or ^7.4 since 5.4 (new, installed with auditor) |
 | Doctrine DBAL / ORM | required | via `auditor-doctrine-provider` 2.0 (DBAL >= 4.6, ORM >= 3.7) |
 
 ## Audit format: schema v2

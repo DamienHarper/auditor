@@ -12,12 +12,12 @@ This guide covers the installation of the auditor library using Composer.
 
 ### Version 5.x (Current)
 
-| Requirement    | Version  |
-|----------------|----------|
-| PHP            | >= 8.4   |
-| Symfony        | >= 8.1   |
+| Requirement    | Version              |
+|----------------|----------------------|
+| PHP            | >= 8.4               |
+| Symfony        | 7.4 (LTS) or >= 8.1  |
 
-Tested with PHP 8.4, 8.5 and 8.6, and Symfony 8.1 and 8.2.
+Tested with PHP 8.4, 8.5 and 8.6, and Symfony 7.4, 8.1 and 8.2. Symfony 7.4 needs auditor 5.4 or later.
 
 Doctrine ORM support requires the separate [`auditor-doctrine-provider`](https://github.com/DamienHarper/auditor-doctrine-provider) package.
 

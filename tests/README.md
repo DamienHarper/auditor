@@ -47,7 +47,7 @@ make tests args='--filter=EntryTest'
 | Option | Values              |
 |--------|---------------------|
 | `php`  | `8.4`, `8.5`, `8.6` |
-| `sf`   | `8.1`, `8.2`        |
+| `sf`   | `7.4`, `8.1`, `8.2` |
 
 ## Writing Tests
 

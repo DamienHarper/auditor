@@ -18,9 +18,9 @@
   ],
   "require": {
     "php": ">=8.4",
-    "symfony/event-dispatcher": "^8.1",
-    "symfony/options-resolver": "^8.1",
-    "symfony/uid": "^8.1"
+    "symfony/event-dispatcher": "^7.4 || ^8.1",
+    "symfony/options-resolver": "^7.4 || ^8.1",
+    "symfony/uid": "^7.4 || ^8.1"
   },
   "suggest": {
     "ext-sodium": "Sign and verify the integrity checkpoints (Ed25519).",
@@ -45,7 +45,7 @@
     "psr/http-client": "^1.0",
     "psr/http-factory": "^1.1",
     "symfony/flex": "^2.4",
-    "symfony/var-dumper": "^8.1"
+    "symfony/var-dumper": "^7.4 || ^8.1"
   },
   "scripts": {
     "test": "./vendor/bin/phpunit --colors=always --no-coverage",
