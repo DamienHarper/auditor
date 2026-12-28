@@ -16,7 +16,7 @@ This guide helps you upgrade between major versions of auditor.
 
 **From 3.x on Symfony 7.4**, upgrade directly to 5.4 or later: 4.x needs Symfony 8. The code changes of both guides apply.
 Follow the guide of
-[auditor-bundle](https://github.com/DamienHarper/auditor-bundle/blob/master/docs/upgrade/index.md#-from-6x-on-symfony-74),
+[auditor-bundle](https://github.com/DamienHarper/auditor-bundle/blob/master/docs/upgrade/symfony-7-4.md),
 or of [auditor-doctrine-provider](https://github.com/DamienHarper/auditor-doctrine-provider/blob/main/docs/upgrade/v2.md)
 without the bundle: the order of the steps matters.
 
