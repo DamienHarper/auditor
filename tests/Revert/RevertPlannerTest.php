@@ -137,6 +137,39 @@ final class RevertPlannerTest extends TestCase
         $this->assertSame([['update', 'Post#1', ['title' => 'Old', 'price' => 1]]], $this->summary($plan));
     }
 
+    /**
+     * "updated at" follows every change: written by the ORM, or by the application at the time of the change.
+     */
+    public function testTheDateOfTheLastUpdateIsNoConflict(): void
+    {
+        $this->post(['title' => 'B', 'updated' => '2026-02-01 00:00:00', 'date' => '2026-02-01 00:00:00']);
+        $change = ['updated' => ['old' => '2025-01-01 00:00:00', 'new' => '2026-01-01 00:00:01'], 'date' => ['old' => '2025-01-01 00:00:00', 'new' => '2026-01-01 00:00:59']];
+        $entry = $this->update(['title' => ['old' => 'A', 'new' => 'B']] + $change);
+
+        $plan = $this->plan([$entry]);
+        $this->assertSame([], $plan->obstacles);
+        $this->assertSame([['update', 'Post#1', ['title' => 'A']]], $this->summary($plan));
+
+        // still the one of the action: a date like another ("published at"), except the one of the ORM
+        $this->post(['title' => 'B', 'updated' => '2026-01-01 00:00:01', 'date' => '2026-01-01 00:00:59']);
+        $this->assertSame([['update', 'Post#1', ['title' => 'A', 'date' => '2025-01-01 00:00:00']]], $this->summary($this->plan([$entry])));
+
+        // chosen by the user, or first filled by the action
+        $this->post(['title' => 'B', 'date' => '2026-02-01 00:00:00']);
+        foreach ([['old' => '2025-01-01 00:00:00', 'new' => '2026-01-01 00:02:00'], ['old' => null, 'new' => '2026-01-01 00:00:03']] as $date) {
+            $this->assertSame([ObstacleKind::Conflict], $this->kinds($this->plan([$this->update(['date' => $date])])->obstacles));
+        }
+    }
+
+    public function testTheDateOfTheLastUpdateIsNoChangeSinceTheCreation(): void
+    {
+        $this->post(['title' => 'A', 'updated' => '2026-02-01 00:00:00']);
+        $insert = $this->entry('insert', ['title' => ['old' => null, 'new' => 'A'], 'updated' => ['old' => null, 'new' => '2026-01-01 00:00:01']]);
+        $this->update(['updated' => ['old' => '2026-01-01 00:00:01', 'new' => '2026-02-01 00:00:00']]);
+
+        $this->assertSame([['delete', 'Post#1', []]], $this->summary($this->plan([$insert])));
+    }
+
     public function testAnActionAlreadyRevertedLeavesNothingToDo(): void
     {
         $this->post(['title' => 'Old']);
@@ -318,6 +351,16 @@ final class RevertPlannerTest extends TestCase
 
         $this->assertTrue($this->plan([$this->link('associate', 2), $this->link('dissociate', 2)])->isEmpty());
         $this->assertTrue($this->plan([$this->link('associate', 2)])->isEmpty(), 'Already removed.');
+    }
+
+    public function testALinkRemovedThenMadeAgainIsNotTouched(): void
+    {
+        // the providers write the links made before the links removed
+        $this->post([]);
+        $this->store->links = ['Post#1.tags.Tag#2'];
+        $this->store->objects['Tag#2'] = new ObjectState([]);
+
+        $this->assertTrue($this->plan([$this->link('associate', 2), $this->link('dissociate', 2)])->isEmpty());
     }
 
     public function testALinkToAMissingObjectIsAnObstacle(): void

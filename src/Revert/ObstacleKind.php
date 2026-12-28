@@ -39,6 +39,9 @@ enum ObstacleKind: string
     /** The change was made to an object that is not audited. */
     case NotAudited = 'not_audited';
 
+    /** The database (a constraint), or a listener of the application, refused the changes. */
+    case Rejected = 'rejected';
+
     /** What the entry tells cannot be reverted (an entry of an older format, a relation of an unknown kind…). */
     case Unsupported = 'unsupported';
 }

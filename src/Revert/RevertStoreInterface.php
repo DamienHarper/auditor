@@ -22,6 +22,17 @@ interface RevertStoreInterface
     public function field(string $class, string $field): ?Field;
 
     /**
+     * A value of a field as load() gives it, from the one an audit entry holds (without its label): a Reference for an
+     * association, a date in the format of its column….
+     */
+    public function readValue(string $class, string $field, mixed $value): mixed;
+
+    /**
+     * The instant that a value of a date and time field stands for; null for any other field.
+     */
+    public function instant(string $class, string $field, mixed $value): ?\DateTimeInterface;
+
+    /**
      * Whether two objects are linked by a many-to-many relation; null when the class has no such relation (any more).
      */
     public function isLinked(Reference $object, string $field, Reference $target): ?bool;

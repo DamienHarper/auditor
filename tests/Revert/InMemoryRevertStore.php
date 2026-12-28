@@ -35,7 +35,8 @@ final class InMemoryRevertStore implements RevertStoreInterface
     public function field(string $class, string $field): ?Field
     {
         return match ($field) {
-            'title', 'status', 'price' => new Field(FieldKind::Value),
+            'title', 'status', 'price', 'date' => new Field(FieldKind::Value),
+            'updated' => new Field(FieldKind::Automatic),
             'meta' => new Field(FieldKind::Json),
             'options' => new Field(FieldKind::Json, false),
             'author' => new Field(FieldKind::Association),
@@ -43,6 +44,16 @@ final class InMemoryRevertStore implements RevertStoreInterface
             'picture' => new Field(FieldKind::Unreadable),
             default => null,
         };
+    }
+
+    public function readValue(string $class, string $field, mixed $value): mixed
+    {
+        return 'author' === $field ? Reference::fromSummary($value) : $value;
+    }
+
+    public function instant(string $class, string $field, mixed $value): ?\DateTimeInterface
+    {
+        return 'date' === $field && \is_string($value) ? new \DateTimeImmutable($value) : null;
     }
 
     public function isLinked(Reference $object, string $field, Reference $target): ?bool

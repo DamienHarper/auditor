@@ -19,6 +19,11 @@ use DH\Auditor\Tests\Revert\RevertPlannerTest;
  */
 final class RevertPlanner
 {
+    /**
+     * Seconds between a change and its audit entry, for a date that the application writes at each change.
+     */
+    private const int CLOCK_TOLERANCE = 60;
+
     /** @var array<string, ?ObjectState> states once reverted, by object */
     private array $states = [];
 
@@ -103,8 +108,8 @@ final class RevertPlanner
     }
 
     /**
-     * @param non-empty-list<Entry>                                                        $entries
-     * @param array<string, array{field: string, target: Reference, from: bool, to: bool}> $links
+     * @param non-empty-list<Entry>                                                          $entries
+     * @param array<string, array{field: string, target: Reference, from: bool, count: int}> $links
      */
     private function walk(Reference $object, array $entries, ?ObjectState $state, array &$links): ?ObjectState
     {
@@ -176,7 +181,11 @@ final class RevertPlanner
                 continue;
             }
 
-            $created = $entry->isDeepDiff((string) $name) ? JsonDiff::apply($change, null) : self::value($field, $change['new'] ?? null);
+            if (FieldKind::Automatic === $field->kind) {
+                continue;
+            }
+
+            $created = $entry->isDeepDiff((string) $name) ? JsonDiff::apply($change, null) : $this->value($object, (string) $name, $change['new'] ?? null);
             if (!ValueComparator::same($state->values[$name] ?? null, $created)) {
                 return true;
             }
@@ -195,7 +204,7 @@ final class RevertPlanner
 
             if (TransactionType::Update->value === $other->type && array_any(
                 array_keys(array_diff_key($other->getDiffs(), $created)),
-                static fn (int|string $name): bool => null !== ($state->values[$name] ?? null),
+                fn (int|string $name): bool => null !== ($state->values[$name] ?? null) && FieldKind::Automatic !== $this->store->field($object->class, (string) $name)?->kind,
             )) {
                 return true;
             }
@@ -210,7 +219,7 @@ final class RevertPlanner
         foreach ($entry->getDiffs() as $name => $change) {
             $name = (string) $name;
             $field = $this->readableField($object, $name);
-            if (!$field instanceof Field || !\is_array($change)) {
+            if (!$field instanceof Field || FieldKind::Automatic === $field->kind || !\is_array($change)) {
                 continue;
             }
 
@@ -223,9 +232,13 @@ final class RevertPlanner
                     $before = null;
                 }
             } else {
-                $before = self::value($field, $change['old'] ?? null);
-                $conflict = !ValueComparator::same($current, self::value($field, $change['new'] ?? null))
-                    && !ValueComparator::same($current, $before);
+                $before = $this->value($object, $name, $change['old'] ?? null);
+                $after = $this->value($object, $name, $change['new'] ?? null);
+                $conflict = !ValueComparator::same($current, $after) && !ValueComparator::same($current, $before);
+                if ($conflict && null !== $before && $this->isDateOfTheChange($object, $name, $after, $entry)) {
+                    // the date of the last update, which the changes made since moved forward
+                    continue;
+                }
             }
 
             if ($conflict) {
@@ -263,7 +276,7 @@ final class RevertPlanner
                     continue;
                 }
 
-                $values[$name] = $removal->isDeepDiff($name) ? JsonDiff::revert($change, null) : self::value($field, $change['old'] ?? null);
+                $values[$name] = $removal->isDeepDiff($name) ? JsonDiff::revert($change, null) : $this->value($object, $name, $change['old'] ?? null);
             }
 
             return new ObjectState($values);
@@ -298,7 +311,7 @@ final class RevertPlanner
                 $current = $values[$name] ?? null;
                 $values[$name] = $entry->isDeepDiff($name)
                     ? JsonDiff::apply($change, \is_array($current) ? $current : null)
-                    : self::value($field, $change['new'] ?? null);
+                    : $this->value($object, $name, $change['new'] ?? null);
             }
         }
 
@@ -316,7 +329,7 @@ final class RevertPlanner
     }
 
     /**
-     * @param array<string, array{field: string, target: Reference, from: bool, to: bool}> $links
+     * @param array<string, array{field: string, target: Reference, from: bool, count: int}> $links
      */
     private function undoLink(Reference $object, Entry $entry, array &$links): void
     {
@@ -351,10 +364,11 @@ final class RevertPlanner
                 return;
             }
 
-            $links[$key] = ['field' => $field, 'target' => $target, 'from' => $isLinked, 'to' => $isLinked];
+            $links[$key] = ['field' => $field, 'target' => $target, 'from' => $isLinked, 'count' => 0];
         }
 
-        $links[$key]['to'] = TransactionType::Dissociate->value === $entry->type;
+        // each entry made or removed the link: their number tells the state before them, whatever their order
+        $links[$key]['count'] += TransactionType::Associate->value === $entry->type ? 1 : -1;
     }
 
     private function operation(Reference $object, string $label, ?ObjectState $initial): ?RevertOperation
@@ -391,7 +405,7 @@ final class RevertPlanner
     }
 
     /**
-     * @param array<string, array{field: string, target: Reference, from: bool, to: bool}> $links
+     * @param array<string, array{field: string, target: Reference, from: bool, count: int}> $links
      *
      * @return list<RevertOperation>
      */
@@ -399,18 +413,19 @@ final class RevertPlanner
     {
         $operations = [];
         foreach ($links as $link) {
+            $before = 0 === $link['count'] ? $link['from'] : $link['count'] < 0;
             // the links of an object go with it
-            if ($link['from'] === $link['to'] || !$this->exists($object)) {
+            if ($link['from'] === $before || !$this->exists($object)) {
                 continue;
             }
 
-            if ($link['to'] && !$this->exists($link['target'])) {
+            if ($before && !$this->exists($link['target'])) {
                 $this->report(ObstacleKind::ReferenceMissing, $object, \sprintf('%s does not exist any more', $link['target']), $link['field']);
 
                 continue;
             }
 
-            $operations[] = new RevertOperation($link['to'] ? OperationKind::Link : OperationKind::Unlink, $object, $label, field: $link['field'], target: $link['target']);
+            $operations[] = new RevertOperation($before ? OperationKind::Link : OperationKind::Unlink, $object, $label, field: $link['field'], target: $link['target']);
         }
 
         return $operations;
@@ -458,19 +473,27 @@ final class RevertPlanner
     }
 
     /**
-     * Reads a value of a change: an association as a Reference, a labelled value (#[DiffLabel]) without its label.
+     * Whether a value is a date written at the time of the change ("updated at").
      */
-    private static function value(Field $field, mixed $value): mixed
+    private function isDateOfTheChange(Reference $object, string $name, mixed $value, Entry $entry): bool
     {
-        if (FieldKind::Association === $field->kind) {
-            return Reference::fromSummary($value);
+        $instant = null === $value ? null : $this->store->instant($object->class, $name, $value);
+
+        return $instant instanceof \DateTimeInterface
+            && $entry->createdAt instanceof \DateTimeInterface
+            && abs($instant->getTimestamp() - $entry->createdAt->getTimestamp()) <= self::CLOCK_TOLERANCE;
+    }
+
+    /**
+     * A value of a change as the store gives it, without the label of a labelled one (#[DiffLabel]).
+     */
+    private function value(Reference $object, string $name, mixed $value): mixed
+    {
+        if (FieldKind::Json !== $this->store->field($object->class, $name)?->kind && \is_array($value) && 2 === \count($value) && \array_key_exists('value', $value) && \array_key_exists('label', $value)) {
+            $value = $value['value'];
         }
 
-        if (FieldKind::Value === $field->kind && \is_array($value) && 2 === \count($value) && \array_key_exists('value', $value) && \array_key_exists('label', $value)) {
-            return $value['value'];
-        }
-
-        return $value;
+        return $this->store->readValue($object->class, $name, $value);
     }
 
     /**

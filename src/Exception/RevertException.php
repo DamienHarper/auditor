@@ -12,11 +12,11 @@ use DH\Auditor\Revert\RevertPlan;
  */
 final class RevertException extends \RuntimeException
 {
-    public function __construct(public readonly RevertPlan $plan)
+    public function __construct(public readonly RevertPlan $plan, ?\Throwable $previous = null)
     {
         parent::__construct(\sprintf(
             'The action cannot be reverted: %s',
             implode(' ', array_map(static fn (Obstacle $obstacle): string => $obstacle->message, $plan->obstacles)),
-        ));
+        ), 0, $previous);
     }
 }

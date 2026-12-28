@@ -78,6 +78,10 @@ lose that change: it is a **conflict**, and the strategy decides.
 Changes made since on **other** fields of the same object are not conflicts. An object that the action created and that
 was changed since is one, whatever the field: deleting it would lose the change.
 
+The date of the last update of an object is no conflict either, since every change moves it: a field written by the ORM
+(`updated_at` of Eloquent, `Timestampable` of Gedmo, a Doctrine version), or a date that the application itself wrote at
+the time of the action. The revert leaves it as it is, or lets the ORM write it.
+
 ## 🚧 Obstacles
 
 | `ObstacleKind` | Meaning | With `Skip` |
@@ -93,6 +97,7 @@ was changed since is one, whatever the field: deleting it would lose the change.
 | `Unsupported` | An entry of an older format, a value that cannot be written | left out, unless found while writing |
 | `MissingValue` | A deleted object needs a value that was never audited | prevents the revert |
 | `Referenced` | Another object refers to the one to delete, or would be deleted with it | prevents the revert |
+| `Rejected` | The database (a unique value taken since) or a listener refused the changes, found by `revert()` | prevents the revert |
 
 What is left out is in `$plan->notices`, and so are the ignored fields of an object created again: their values are not
 in the audit entries, they come back empty.

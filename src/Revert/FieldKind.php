@@ -14,6 +14,9 @@ enum FieldKind: string
     /** A to-one association: its values are references to an object. */
     case Association = 'association';
 
+    /** A field that the ORM writes itself at each change (date of the last update, version): the revert leaves it to it. */
+    case Automatic = 'automatic';
+
     /** A masked field: its values are not in the audit entries. */
     case Masked = 'masked';
 
