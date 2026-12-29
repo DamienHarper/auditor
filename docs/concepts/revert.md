@@ -86,7 +86,7 @@ was changed since is one, whatever the field: deleting it would lose the change.
 
 The date of the last update of an object is no conflict either, since every change moves it: a field written by the ORM
 (`updated_at` of Eloquent, `Timestampable` of Gedmo, a Doctrine version), or a date that the application itself wrote at
-the time of the action. The revert leaves it as it is, or lets the ORM write it.
+the time of the action, within a minute. The revert leaves it as it is, or lets the ORM write it.
 
 ## 🚧 Obstacles
 
@@ -103,6 +103,7 @@ the time of the action. The revert leaves it as it is, or lets the ORM write it.
 | `Unsupported` | An entry of an older format, a value that cannot be written | left out, unless found while writing |
 | `MissingValue` | A deleted object needs a value that was never audited | prevents the revert |
 | `Referenced` | Another object refers to the one to delete, or would be deleted with it | prevents the revert |
+| `Altered` | An entry of a [chained](integrity.md) audit table was modified, or redacted, since it was written | prevents the revert |
 | `Rejected` | The database (a unique value taken since) or a listener refused the changes, found by `revert()` | prevents the revert |
 
 What is left out is in `$plan->notices`, and so are the ignored fields of an object created again: their values are not
@@ -114,6 +115,47 @@ list **inside** a JSON document that the action filled goes with its key, for th
 > To create a deleted object again, the reverter reads the values in the `remove` entry when it holds them (the
 > `full_snapshot_on_remove` option of the providers), and otherwise walks through the entries of the object. Turn the
 > option on: an object whose creation is older than its audit entries can then be reverted too.
+
+## 🔗 Reverts and integrity
+
+A revert never breaks the [integrity](integrity.md) of the audit: it modifies and deletes no entry. What it writes is
+audited by new entries, chained after the others, and the checkpoints stay valid.
+
+The other way round, a revert writes what the audit entries hold in the data of the application: an entry falsified in
+the database would be a way to change that data. In a chained audit table, each entry that the revert reads must
+therefore give its hash. One that does not is an `Altered` obstacle, whatever the strategy; so is an entry redacted to
+erase personal data, even with its `redaction` checkpoint: what was erased does not come back.
+
+- **Without integrity, a falsified entry cannot be told from a genuine one.** The same goes for the entries written
+  before integrity was enabled, until they are adopted.
+- **Only the entries that the revert reads are checked**, each one alone. An entry added by hand with a hash of its own,
+  or one that was deleted, is found by `audit:verify`: run it first when the audit itself is in doubt.
+
+## 🚫 Limits
+
+What a revert cannot do, whatever the provider:
+
+- **Nothing outside of the database is undone**: e-mails, payments, files, calls to other services, messages already
+  dispatched. The listeners of the application run again, for the changes of the revert.
+- **What was not audited does not come back**: rows changed by a direct query or by the database itself
+  (`ON DELETE CASCADE`), ignored, masked and binary fields, links lost with a deleted object.
+- **A deleted object must be known from its creation**, or its `remove` entry must hold its values
+  (`full_snapshot_on_remove`). Entries removed by the retention are lost for the revert too. An object purged after it
+  was put in the trash by an earlier action needs that snapshot as well.
+- **It is all or nothing for each action.** There is no way to choose the objects or the fields to revert; `Skip` only
+  leaves out what cannot be put back.
+- **The transactions reverted together belong to one entity manager, or one connection.** What an action wrote in several
+  databases is several transactions.
+- **The rules of the application are not checked**: no validation, no setter, no voter nor policy. The constraints of the
+  database are.
+- **An entry in the format of auditor 4 or before cannot be reverted.**
+- **Two values that were exchanged between two objects cannot be put back** when they are unique in the database.
+- **A date that the action set to the current time** (`approved_at`), and that was changed again since, is taken for a date
+  of last update: it is left as it is, and the plan does not tell it.
+- **`Rejected` and `Unsupported` obstacles have their reason in English**, from the database or the provider.
+
+The pages of the providers tell the limits of each: [Doctrine](https://damienharper.github.io/auditor-docs/auditor-doctrine-provider/providers/doctrine/revert#-limits),
+[Eloquent](https://damienharper.github.io/auditor-docs/auditor-eloquent-provider/providers/eloquent/revert#-limits).
 
 ## 🔐 Who may revert
 

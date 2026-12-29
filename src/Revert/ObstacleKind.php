@@ -39,6 +39,9 @@ enum ObstacleKind: string
     /** The change was made to an object that is not audited. */
     case NotAudited = 'not_audited';
 
+    /** An entry of a chained audit table no longer gives its hash: it was modified, or redacted, since it was written. */
+    case Altered = 'altered';
+
     /** The database (a constraint), or a listener of the application, refused the changes. */
     case Rejected = 'rejected';
 
