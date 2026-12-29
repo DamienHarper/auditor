@@ -182,6 +182,14 @@ final class RevertPlanner
                         break;
 
                     case TransactionType::Remove:
+                        if ((!$state instanceof ObjectState || $state->trashed) && $this->isDeletedAgain($object, $entry, $softDeleteField, $reverted)) {
+                            $this->report(ObstacleKind::Conflict, $object, 'it was put back since, then deleted again');
+                            if (ConflictStrategy::Skip === $this->strategy) {
+                                // left as it is, and so are its links
+                                return $initial;
+                            }
+                        }
+
                         if (!$state instanceof ObjectState) {
                             $state = $this->stateBeforeRemoval($object, $entry, $softDeleteField, $reverted, $isRecreated);
                         } elseif ($state->trashed) {
@@ -302,6 +310,26 @@ final class RevertPlanner
                 && self::isCreation($entry)
                 && BlameContext::REVERT !== ($entry->via['type'] ?? null)
                 && !\in_array($entry->id, $reverted, true)
+            ) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether an object was created again or restored after a removal, by something else than what is reverted: it is not
+     * this removal that left it deleted.
+     *
+     * @param list<null|int> $reverted ids of the entries of the object that are reverted
+     */
+    private function isDeletedAgain(Reference $object, Entry $removal, ?string $softDeleteField, array $reverted): bool
+    {
+        foreach ($this->store->history($object) as $entry) {
+            if ($entry->id > $removal->id
+                && !\in_array($entry->id, $reverted, true)
+                && (self::isCreation($entry) || null !== $softDeleteField && self::isRestoration($entry, $softDeleteField))
             ) {
                 return true;
             }

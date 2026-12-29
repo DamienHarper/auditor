@@ -44,6 +44,9 @@ final class ValueComparator
         }
 
         [$a, $b] = [self::canonical($a), self::canonical($b)];
+        if (true === $field?->numeric) {
+            [$a, $b] = [self::number($a), self::number($b)];
+        }
 
         return $a === $b || null !== $field?->scale && self::rounded($a, $field->scale) === self::rounded($b, $field->scale);
     }
@@ -76,6 +79,20 @@ final class ValueComparator
         }
 
         return self::canonical(number_format(round((float) $value, $scale), $scale, '.', ''));
+    }
+
+    /**
+     * The text of a number as a database gives it back: ".5", "05" and "+5" are "0.5" and "5".
+     */
+    private static function number(string $value): string
+    {
+        if (!is_numeric($value) || 1 !== preg_match('/^\s*([+-]?)0*(\d*)\.?(\d*?)0*\s*$/D', str_contains($value, '.') ? $value : mb_rtrim($value).'.', $parts)) {
+            return $value;
+        }
+
+        $number = ('' === $parts[2] ? '0' : $parts[2]).('' === $parts[3] ? '' : '.'.$parts[3]);
+
+        return '-' === $parts[1] && '0' !== $number ? '-'.$number : $number;
     }
 
     private static function canonical(bool|float|int|string $value): string

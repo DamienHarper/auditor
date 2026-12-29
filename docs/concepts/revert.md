@@ -83,7 +83,8 @@ lose that change: it is a **conflict**, and the strategy decides.
 Changes made since on **other** fields of the same object, or on other keys of the same JSON object, are not conflicts.
 An item added since to a JSON list from which the revert removes another one is a conflict: its place in the list
 changes. An object that the action created and that
-was changed since is one, whatever the field: deleting it would lose the change.
+was changed since is one, whatever the field: deleting it would lose the change. So is an object that the action deleted,
+that was put back since, then deleted again: the revert would undo a later deletion.
 
 The date of the last update of an object is no conflict either, since every change moves it: a field written by the ORM
 (`updated_at` of Eloquent, `Timestampable` of Gedmo, a Doctrine version), or a date that the application itself wrote at

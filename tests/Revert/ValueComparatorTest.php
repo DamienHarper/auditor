@@ -49,6 +49,8 @@ final class ValueComparatorTest extends TestCase
 
         yield 'a code is a text' => ['007', '7', false];
 
+        yield 'a code and a number' => ['007', 7, false];
+
         yield 'an exponent is a text' => ['1e3', '1000', false];
 
         yield 'a document whose text became a number' => [['code' => '5'], ['code' => 5], false];
@@ -80,6 +82,14 @@ final class ValueComparatorTest extends TestCase
     #[TestWith(['60.00', '60', true])]
     #[TestWith(['100', '1', false])]
     #[TestWith(['1.51', '1.5', false])]
+    #[TestWith(['.5', '0.50', true])]
+    #[TestWith(['05', '5', true])]
+    #[TestWith(['+5', '5.00', true])]
+    #[TestWith(['5.', '5', true])]
+    #[TestWith(['-0', '0', true])]
+    #[TestWith(['-5', '5', false])]
+    #[TestWith(['500', '5', false])]
+    #[TestWith(['5a', '5', false])]
     #[TestWith([100 / 3, '33.333333333333', true])]
     #[TestWith([100 / 3, '33.33333333333', false])]
     #[TestWith(['33.333333333333336', '33.333333333333', false])]

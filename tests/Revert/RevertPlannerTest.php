@@ -771,6 +771,54 @@ final class RevertPlannerTest extends TestCase
         $this->assertSame([['restore', 'Post#1', ['title' => 'A']]], $this->summary($this->plan($entries)));
     }
 
+    /**
+     * The deletion of today is not the one of the action.
+     */
+    public function testAnObjectDeletedAgainSinceIsAConflict(): void
+    {
+        $this->entry('insert', ['title' => ['old' => null, 'new' => 'A']]);
+        $removal = $this->entry('remove', []);
+        $this->assertSame(['create'], array_column($this->summary($this->plan([$removal])), 0));
+
+        $this->transaction = 'T2';
+        $creation = $this->entry('insert', ['title' => ['old' => null, 'new' => 'B']]);
+        $this->transaction = 'T3';
+        $again = $this->entry('remove', []);
+        $this->assertSame([ObstacleKind::Conflict], $this->kinds($this->plan([$removal])->obstacles));
+        $this->transaction = 'tx';
+        $skipped = $this->plan([$removal, $this->link('dissociate', 5)], ConflictStrategy::Skip);
+        $this->assertSame([[], [ObstacleKind::Conflict]], [$skipped->operations, $this->kinds($skipped->notices)]);
+        $this->assertSame([['create', 'Post#1', ['title' => 'A']]], $this->summary($this->plan([$removal], ConflictStrategy::Overwrite)));
+        $this->assertSame([['create', 'Post#1', ['title' => 'A']]], $this->summary($this->plan([$removal, $creation, $again])), 'All of it is reverted.');
+    }
+
+    public function testAnObjectTrashedAgainSinceIsAConflict(): void
+    {
+        $this->store->objects['Post#1'] = new ObjectState(['title' => 'B', 'deleted' => '2026-01-02'], true);
+        $removal = $this->entry('remove', []);
+        $this->assertSame([['restore', 'Post#1', []]], $this->summary($this->plan([$removal])));
+
+        $this->transaction = 'T2';
+        $restoration = $this->update(['deleted' => ['old' => '2026-01-01', 'new' => null]]);
+        $this->transaction = 'T3';
+        $again = $this->entry('remove', []);
+        $this->transaction = 'tx';
+        $this->assertSame([ObstacleKind::Conflict], $this->kinds($this->plan([$removal])->obstacles));
+        $this->assertTrue($this->plan([$removal], ConflictStrategy::Skip)->isEmpty());
+        $this->assertSame([['restore', 'Post#1', []]], $this->summary($this->plan([$removal, $again])), 'Both deletions are undone.');
+        $plan = $this->plan([$removal, $restoration, $again]);
+        $this->assertSame([[['restore', 'Post#1', []]], []], [$this->summary($plan), $plan->obstacles], 'All of it is reverted.');
+
+        $this->store->objects['Tag#5'] = new ObjectState([]);
+        $this->store->links = ['Post#1.tags.Tag#5'];
+        $skipped = $this->plan([$removal, $this->link('associate', 5)], ConflictStrategy::Skip);
+        $this->assertSame([], $skipped->operations, 'Nor its links.');
+
+        $this->post(['title' => 'B', 'deleted' => null]);
+        $plan = $this->plan([$removal]);
+        $this->assertSame([[], []], [$plan->operations, $plan->obstacles], 'It is not deleted any more.');
+    }
+
     public function testARestorationIsUndoneWithTheLinksMadeWithIt(): void
     {
         $this->post(['title' => 'A', 'deleted' => null]);

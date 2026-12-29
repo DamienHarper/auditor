@@ -656,7 +656,7 @@ final readonly class RevertOperation
 final readonly class Obstacle
 {
     public ObstacleKind $kind;
-    public Reference $object;
+    public ?Reference $object;                 // null when nothing tells which object was refused
     public string $message;
     public ?string $field;
 }
