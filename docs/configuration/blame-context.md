@@ -79,9 +79,23 @@ $stack->run($context, fn () => $tool->refund($order));
 `auditor-bundle` pushes this context around the tools of Symfony AI, and `auditor-laravel` around those of Laravel AI.
 For any other way in (your own MCP server, another agent library), push it yourself where the tool runs.
 
-> [!NOTE]
-> The name of the agent and its identifiers come from the application, not from the model. The entry tells which agent
-> called the tool, not whether the person approved it.
+### Limits of the attribution
+
+- **Only audited changes are attributed.** A tool that sends an `UPDATE` or a `DELETE` query of its own leaves no audit
+  entry, so nothing tells it. What an agent read is not recorded either.
+- **The context applies while the tool runs.** What a job or a message dispatched by the tool changes later is not
+  attributed to the agent, nor is what the application writes after the tool returned.
+- **The innermost context is the only one written.** Code that pushes its own context inside a tool (an import) hides the
+  agent, unless it uses `BlameContext::agent()`.
+- **An approval is not recorded.** The entry tells which agent called the tool, not whether the person approved it, nor
+  what they asked for.
+- **The name of the agent is what the application gives.** It does not come from the model, nor from a proof of
+  identity: for an agent outside of your application, it is worth what your authentication is worth.
+- **There is no filter by agent.** The `agent` origin filters the changes of all the agents together, in the readers,
+  the viewers and the MCP server. The `JsonFilter` of the providers finds one agent from the code
+  (`new JsonFilter('blame', 'via.label', 'support')`).
+- **Past entries stay as they are.** A change made by an agent before this context was pushed is told as a web request,
+  a command or a worker.
 
 ## 📚 The blame context stack
 
