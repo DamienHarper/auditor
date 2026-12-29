@@ -49,6 +49,20 @@ final class AuditableTest extends TestCase
         new Auditable(maxEntries: 0);
     }
 
+    public function testDirectQueries(): void
+    {
+        $this->assertNull(new Auditable()->directQueries);
+        $this->assertSame(Auditable::DIRECT_QUERIES_AUDIT, new Auditable(directQueries: 'audit')->directQueries);
+    }
+
+    public function testInvalidDirectQueriesFailOnInstantiation(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('"directQueries" must be "ignore", "warn", "audit" or null, "log" given.');
+
+        new Auditable(directQueries: 'log');
+    }
+
     public function testInvalidValuesFailWhenTheAttributeIsInstantiatedThroughReflection(): void
     {
         $attribute = new \ReflectionClass(InvalidRetentionEntity::class)->getAttributes(Auditable::class)[0];
