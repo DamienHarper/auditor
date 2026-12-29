@@ -755,6 +755,24 @@ final class RevertPlannerTest extends TestCase
     /**
      * Without snapshot, the entry of the first deletion does not hold its date.
      */
+    /**
+     * The revert of a restoration, or an application that writes the date itself.
+     */
+    public function testAnUpdateThatPutAnObjectInTheTrash(): void
+    {
+        $this->store->objects['Post#1'] = new ObjectState(['title' => 'A', 'deleted' => '2025-01-01'], true);
+        $this->store->objects['Comment#1'] = new ObjectState(['author' => null]);
+        $creation = $this->entry('insert', ['title' => ['old' => null, 'new' => 'A']]);
+        $trashed = $this->update(['deleted' => ['old' => null, 'new' => '2025-01-01']]);
+        $comment = $this->entry('update', ['author' => ['old' => ['id' => 1, 'class' => 'Post', 'label' => 'My post'], 'new' => null]], [], ['id' => 1, 'class' => 'Comment', 'label' => 'My comment']);
+
+        $plan = $this->plan([$trashed, $comment]);
+        $this->assertSame([], $plan->obstacles);
+        $this->assertSame([['update', 'Comment#1'], ['restore', 'Post#1']], array_map(static fn (array $operation): array => \array_slice($operation, 0, 2), $this->summary($plan)));
+
+        $this->assertTrue($this->plan([$creation, $trashed])->isEmpty(), 'Created by what is reverted, it stays deleted.');
+    }
+
     public function testAnObjectDeletedForGoodOnceInTheTrashIsNotCreatedAgain(): void
     {
         $this->entry('insert', ['title' => ['old' => null, 'new' => 'A']]);

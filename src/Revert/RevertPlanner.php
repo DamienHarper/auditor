@@ -174,8 +174,8 @@ final class RevertPlanner
                         }
 
                         $state = $this->undoUpdate($object, $entry, $state);
-                        if (null !== $softDeleteField && self::isRestoration($entry, $softDeleteField)) {
-                            // back in the trash, unless the date it was given is a conflict
+                        if (null !== $softDeleteField && \array_key_exists($softDeleteField, $entry->getDiffs())) {
+                            // back in the trash, or out of it, unless the date it was given is a conflict
                             $state = new ObjectState($state->values, null !== ($state->values[$softDeleteField] ?? null));
                         }
 
