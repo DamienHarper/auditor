@@ -112,8 +112,8 @@ final class RevertPlanner
     }
 
     /**
-     * @param non-empty-list<Entry>                                                          $entries
-     * @param array<string, array{field: string, target: Reference, from: bool, count: int}> $links
+     * @param non-empty-list<Entry>                                                         $entries
+     * @param array<string, array{field: string, target: Reference, from: int, count: int}> $links
      */
     private function walk(Reference $object, array $entries, ?ObjectState $state, array &$links): ?ObjectState
     {
@@ -138,6 +138,14 @@ final class RevertPlanner
                 switch (TransactionType::tryFrom($entry->type)) {
                     case TransactionType::Insert:
                         if (!$entry->isSnapshot() && $state instanceof ObjectState && !$state->trashed) {
+                            if ($this->isReplaced($object, $entry, $reverted)) {
+                                // whatever the strategy: the object of today is not the one of the action
+                                $this->report(ObstacleKind::Replaced, $object, 'the object that the action created was deleted since, this one was created later with the same identifier');
+                                $links = [];
+
+                                return $initial;
+                            }
+
                             if ($this->isChangedSince($object, $entry, $state, $reverted)) {
                                 $this->report(ObstacleKind::Conflict, $object, 'it was changed since its creation');
                                 if (ConflictStrategy::Skip === $this->strategy) {
@@ -283,6 +291,26 @@ final class RevertPlanner
     }
 
     /**
+     * Whether another object took the identifier of the one that an entry created, unless a revert put that one back.
+     *
+     * @param list<null|int> $reverted ids of the entries of the object that are reverted
+     */
+    private function isReplaced(Reference $object, Entry $creation, array $reverted): bool
+    {
+        foreach ($this->store->history($object) as $entry) {
+            if ($entry->id > $creation->id
+                && self::isCreation($entry)
+                && BlameContext::REVERT !== ($entry->via['type'] ?? null)
+                && !\in_array($entry->id, $reverted, true)
+            ) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * @param list<null|int> $reverted ids of the entries of the object that are reverted
      */
     private function isChangedSince(Reference $object, Entry $entry, ObjectState $state, array $reverted): bool
@@ -311,11 +339,6 @@ final class RevertPlanner
             }
 
             if (\in_array($other->type, [TransactionType::Associate->value, TransactionType::Dissociate->value], true)) {
-                return true;
-            }
-
-            if (self::isCreation($other) && BlameContext::REVERT !== ($other->via['type'] ?? null)) {
-                // deleted, then created again with the same identifier: another object, unless a revert put it back
                 return true;
             }
 
@@ -428,14 +451,37 @@ final class RevertPlanner
             return $last->isDeepDiff($name) && [] === ($last->getDiffs()[$name] ?? null) ? [] : null;
         }
 
-        $this->noticeEmptyDocument($object, $name);
+        $this->noticeEmptyDocument($object, $name, null);
 
         return null;
     }
 
-    private function noticeEmptyDocument(Reference $object, string $name): void
+    private function noticeEmptyDocument(Reference $object, string $name, mixed $document): void
     {
-        $this->notices[] = new Obstacle(ObstacleKind::UnknownState, $object, \sprintf('%s (%s): it was empty, its audit entries do not tell whether it was null or an empty document: it becomes null.', $object, $name), $name);
+        $this->notices[] = new Obstacle(ObstacleKind::UnknownState, $object, \sprintf(
+            '%s (%s): it was empty, its audit entries do not tell whether it was null or an empty document: %s.',
+            $object,
+            $name,
+            match ($document) {
+                null => 'it is null once reverted',
+                [] => 'it is an empty document once reverted',
+                default => 'it is left as it is',
+            },
+        ), $name);
+    }
+
+    /**
+     * Whether an entry changed a field after another one.
+     */
+    private function isWrittenSince(Reference $object, Entry $change, string $name): bool
+    {
+        foreach ($this->store->history($object) as $entry) {
+            if ($entry->id > $change->id && TransactionType::Update->value === $entry->type && \array_key_exists($name, $entry->getDiffs())) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -476,7 +522,8 @@ final class RevertPlanner
 
         if ($isUncertain) {
             // null or an empty document: the change led to the other one, the current value unless it changed since
-            $document = null === $current ? [] : null;
+            $document = $this->isWrittenSince($object, $change, $name) ? $current : (null === $current ? [] : null);
+            $this->noticeEmptyDocument($object, $name, $document);
         }
 
         return $isKnown;
@@ -596,7 +643,7 @@ final class RevertPlanner
         }
 
         foreach (array_keys(array_filter($uncertain)) as $name) {
-            $this->noticeEmptyDocument($object, (string) $name);
+            $this->noticeEmptyDocument($object, (string) $name, null);
         }
 
         if (null === $softDeleteField || \count($softDeletions) <= $restorations) {
@@ -614,7 +661,7 @@ final class RevertPlanner
     }
 
     /**
-     * @param array<string, array{field: string, target: Reference, from: bool, count: int}> $links
+     * @param array<string, array{field: string, target: Reference, from: int, count: int}> $links
      */
     private function undoLink(Reference $object, Entry $entry, array &$links): void
     {
@@ -642,14 +689,14 @@ final class RevertPlanner
 
         $key = $field."\0".$target;
         if (!isset($links[$key])) {
-            $isLinked = $this->store->isLinked($object, $field, $target);
-            if (null === $isLinked) {
+            $current = $this->store->countLinks($object, $field, $target);
+            if (null === $current) {
                 $this->report(ObstacleKind::UnknownField, $object, 'there is no such relation any more', $field);
 
                 return;
             }
 
-            $links[$key] = ['field' => $field, 'target' => $target, 'from' => $isLinked, 'count' => 0];
+            $links[$key] = ['field' => $field, 'target' => $target, 'from' => $current, 'count' => 0];
         }
 
         // each entry made or removed the link: their number tells the state before them, whatever their order
@@ -660,7 +707,7 @@ final class RevertPlanner
     {
         $state = $this->states[(string) $object];
         if (!$state instanceof ObjectState) {
-            return $initial instanceof ObjectState && !$initial->trashed ? new RevertOperation(OperationKind::Delete, $object, $label, [], $initial->values) : null;
+            return $initial instanceof ObjectState && !$initial->trashed ? new RevertOperation(OperationKind::Delete, $object, $label, [], $this->deletedValues($object, $initial)) : null;
         }
 
         $values = $state->values;
@@ -697,7 +744,22 @@ final class RevertPlanner
     }
 
     /**
-     * @param array<string, array{field: string, target: Reference, from: bool, count: int}> $links
+     * The values that a deletion loses, for the plan: not the ones that the entries do not tell, which may change while
+     * the plan is read. The objects referred to are kept: they tell what is deleted first.
+     *
+     * @return array<string, mixed>
+     */
+    private function deletedValues(Reference $object, ObjectState $state): array
+    {
+        return array_filter($state->values, function (mixed $value, string $name) use ($object): bool {
+            $field = $this->field($object, $name);
+
+            return $value instanceof Reference || $field instanceof Field && self::isReadable($field) && FieldKind::Automatic !== $field->kind;
+        }, ARRAY_FILTER_USE_BOTH);
+    }
+
+    /**
+     * @param array<string, array{field: string, target: Reference, from: int, count: int}> $links
      *
      * @return list<RevertOperation>
      */
@@ -705,9 +767,16 @@ final class RevertPlanner
     {
         $operations = [];
         foreach ($links as $link) {
-            $before = 0 === $link['count'] ? $link['from'] : $link['count'] < 0;
+            $isLinked = $link['from'] > 0;
+            $before = 0 === $link['count'] ? $isLinked : $link['count'] < 0;
             // the links of an object go with it
-            if ($link['from'] === $before || !$this->exists($object)) {
+            if ($isLinked === $before || !$this->exists($object)) {
+                continue;
+            }
+
+            if (!$before && $link['from'] > $link['count']) {
+                $this->report(ObstacleKind::Unsupported, $object, \sprintf('it is linked to %s several times, nothing tells which link the action made', $link['target']), $link['field']);
+
                 continue;
             }
 

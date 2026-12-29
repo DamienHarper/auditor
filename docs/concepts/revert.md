@@ -95,6 +95,7 @@ the time of the action, within a minute. The revert leaves it as it is, or lets 
 |---|---|---|
 | `Conflict` | The value, or the created object, was changed since | left as it is |
 | `ObjectMissing` | The changed object does not exist any more | left out |
+| `Replaced` | The object that the action created was deleted since, and its identifier used again for another one | left as it is |
 | `MaskedValue` | The entry holds a [masked](masking.md) value | left out |
 | `UnreadableValue` | The value cannot be read from the entries: a binary field, a field that is not audited any more, a JSON document whose former content no entry tells | left out |
 | `UnknownField` | The field or the relation does not exist any more | left out |
@@ -108,8 +109,8 @@ the time of the action, within a minute. The revert leaves it as it is, or lets 
 | `Rejected` | The database (a unique value taken since) or a listener refused the changes, found by `revert()` | prevents the revert |
 
 What is left out is in `$plan->notices`, and so are the ignored fields of an object created again: their values are not
-in the audit entries, they come back empty. A notice of kind `UnknownState` also tells the nullable JSON fields that come
-back `null` when they may have held an empty document: their audit entries write both the same way. An empty object or
+in the audit entries, they come back empty. A notice of kind `UnknownState` also tells the nullable JSON fields that were
+empty, when nothing tells whether they held `null` or an empty document: their audit entries write both the same way. An empty object or
 list **inside** a JSON document that the action filled goes with its key, for the same reason.
 
 > [!TIP]
@@ -151,7 +152,11 @@ What a revert cannot do, whatever the provider:
   (`full_snapshot_on_remove`). Entries removed by the retention are lost for the revert too. An object purged after it
   was put in the trash by an earlier action needs that snapshot as well.
 - **An object is known by its class and its identifier only.** When an identifier was used again for another object, a
-  creation is not undone (`Conflict`), but nothing tells that a change was made to the former object.
+  creation is never undone (`Replaced`), but nothing tells that a change was made to the former object.
+- **Two objects linked several times** (a join table without unique key): when there are more links than the action made,
+  nothing tells which one to remove (`Unsupported`). Links that were removed together come back as one.
+- **A deleted object whose `remove` entry does not hold its values** comes back with `null` in the nullable fields that
+  no entry mentions: a field added to the class since, with a default value in the database, is one of them.
 - **It is all or nothing for each action.** There is no way to choose the objects or the fields to revert; `Skip` only
   leaves out what cannot be put back.
 - **The transactions reverted together belong to one entity manager, or one connection.** What an action wrote in several

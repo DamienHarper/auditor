@@ -15,6 +15,9 @@ enum ObstacleKind: string
     /** The object the action changed does not exist any more. */
     case ObjectMissing = 'object_missing';
 
+    /** The object that the action created was deleted since, another one has its identifier. */
+    case Replaced = 'replaced';
+
     /** The audit entry holds a masked value (#[Mask]). */
     case MaskedValue = 'masked_value';
 

@@ -38,9 +38,10 @@ interface RevertStoreInterface
     public function softDeleteField(string $class): ?string;
 
     /**
-     * Whether two objects are linked by a many-to-many relation; null when the class has no such relation (any more).
+     * How many times two objects are linked by a many-to-many relation: a table without unique key may hold a link twice.
+     * Null when the class has no such relation (any more).
      */
-    public function isLinked(Reference $object, string $field, Reference $target): ?bool;
+    public function countLinks(Reference $object, string $field, Reference $target): ?int;
 
     public function isAudited(string $class): bool;
 

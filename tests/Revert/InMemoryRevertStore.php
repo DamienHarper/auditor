@@ -62,9 +62,9 @@ final class InMemoryRevertStore implements RevertStoreInterface
         return 'Post' === $class ? 'deleted' : null;
     }
 
-    public function isLinked(Reference $object, string $field, Reference $target): ?bool
+    public function countLinks(Reference $object, string $field, Reference $target): ?int
     {
-        return 'tags' === $field ? \in_array($object.'.'.$field.'.'.$target, $this->links, true) : null;
+        return 'tags' === $field ? \count(array_keys($this->links, $object.'.'.$field.'.'.$target, true)) : null;
     }
 
     public function isAudited(string $class): bool

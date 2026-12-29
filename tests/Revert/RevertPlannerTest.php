@@ -11,6 +11,7 @@ use DH\Auditor\Revert\ConflictStrategy;
 use DH\Auditor\Revert\ObjectState;
 use DH\Auditor\Revert\Obstacle;
 use DH\Auditor\Revert\ObstacleKind;
+use DH\Auditor\Revert\OperationKind;
 use DH\Auditor\Revert\Reference;
 use DH\Auditor\Revert\RevertOperation;
 use DH\Auditor\Revert\RevertPlan;
@@ -203,7 +204,26 @@ final class RevertPlannerTest extends TestCase
         // null or an empty document before: the change led to the current one
         $this->entry('insert', ['meta' => ['a' => ['new' => 1]]], ['deep_diffs' => ['meta']]);
         $this->update(['meta' => ['a' => ['old' => 1]]], ['meta']);
-        $this->assertSame([['update', 'Post#1', ['meta' => null]]], $this->summary($this->plan([$this->update(['meta' => []], ['meta'])])));
+        $change = $this->update(['meta' => []], ['meta']);
+        $plan = $this->plan([$change]);
+        $this->assertSame([['update', 'Post#1', ['meta' => null]]], $this->summary($plan));
+        $this->assertStringEndsWith('it is null once reverted.', $plan->notices[0]->message);
+
+        $this->post(['meta' => null]);
+        $plan = $this->plan([$change]);
+        $this->assertSame([['update', 'Post#1', ['meta' => []]]], $this->summary($plan));
+        $this->assertStringEndsWith('it is an empty document once reverted.', $plan->notices[0]->message);
+
+        // changed again: null may be what it was before the change
+        $this->update(['meta' => []], ['meta']);
+        $plan = $this->plan([$change]);
+        $this->assertTrue($plan->isEmpty());
+        $this->assertSame([ObstacleKind::UnknownState], $this->kinds($plan->notices));
+
+        $this->post(['meta' => ['b' => 1]]);
+        $plan = $this->plan([$change], ConflictStrategy::Overwrite);
+        $this->assertTrue($plan->isEmpty());
+        $this->assertStringEndsWith('it is left as it is.', $plan->notices[0]->message);
     }
 
     public function testADocumentReplacedByNullThatTheHistoryDoesNotTell(): void
@@ -459,7 +479,7 @@ final class RevertPlannerTest extends TestCase
     /**
      * An object is known by its identifier only: the one of today is not the one that the action created.
      */
-    public function testAnObjectCreatedAgainBySomethingElseIsAConflict(): void
+    public function testAnObjectCreatedAgainBySomethingElseIsLeftAsItIs(): void
     {
         $this->post(['title' => 'New']);
         $insert = $this->entry('insert', ['title' => ['old' => null, 'new' => 'New']]);
@@ -468,7 +488,30 @@ final class RevertPlannerTest extends TestCase
 
         $this->entry('remove', []);
         $this->entry('insert', ['title' => ['old' => null, 'new' => 'New']], via: new BlameContext('import'));
-        $this->assertSame([ObstacleKind::Conflict], $this->kinds($this->plan([$insert])->obstacles));
+        foreach ([ConflictStrategy::Refuse, ConflictStrategy::Overwrite] as $strategy) {
+            $plan = $this->plan([$insert], $strategy);
+            $this->assertSame([ObstacleKind::Replaced], $this->kinds($plan->obstacles));
+            $this->assertTrue($plan->isEmpty());
+        }
+
+        $plan = $this->plan([$insert], ConflictStrategy::Skip);
+        $this->assertSame([ObstacleKind::Replaced], $this->kinds($plan->notices));
+        $this->assertTrue($plan->isEmpty());
+
+        // both creations are reverted
+        $this->assertSame([['delete', 'Post#1', []]], $this->summary($this->plan(array_values(array_filter($this->store->entries, static fn (Entry $entry): bool => !$entry->isSnapshot())))));
+    }
+
+    /**
+     * The plan that is confirmed does not depend on what the entries do not tell, such as the date of the last visit.
+     */
+    public function testTheValuesOfADeletedObject(): void
+    {
+        $values = ['title' => 'A', 'secret' => 'x', 'picture' => 'x', 'updated' => 1, 'unknown' => 1, 'status' => 'x', 'author' => new Reference('Author', '7')];
+        $this->store->objects['Post#1'] = new ObjectState($values, unreadable: ['status' => true, 'author' => true]);
+        $insert = $this->entry('insert', ['title' => ['old' => null, 'new' => 'A']]);
+
+        $this->assertSame(['title', 'author'], array_keys($this->plan([$insert])->operations[0]->previous));
     }
 
     /**
@@ -765,6 +808,25 @@ final class RevertPlannerTest extends TestCase
             static fn (RevertOperation $operation): array => [$operation->kind->value, (string) $operation->object, $operation->field, (string) $operation->target],
             $plan->operations,
         ));
+    }
+
+    /**
+     * A table without unique key.
+     */
+    public function testALinkMadeTwice(): void
+    {
+        $this->post([]);
+        $this->store->objects['Tag#2'] = new ObjectState([]);
+        $this->store->links = ['Post#1.tags.Tag#2', 'Post#1.tags.Tag#2'];
+        $entry = $this->link('associate', 2);
+
+        $plan = $this->plan([$entry], ConflictStrategy::Skip);
+        $this->assertTrue($plan->isEmpty());
+        $this->assertSame([[ObstacleKind::Unsupported, 'tags']], array_map(static fn (Obstacle $obstacle): array => [$obstacle->kind, $obstacle->field], $plan->notices));
+
+        $plan = $this->plan([$entry, $this->link('associate', 2)]);
+        $this->assertSame([], $plan->obstacles);
+        $this->assertSame([OperationKind::Unlink], array_column($plan->operations, 'kind'));
     }
 
     public function testALinkMadeAndRemovedIsNotTouched(): void
