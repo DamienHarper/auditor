@@ -38,6 +38,8 @@ final class InMemoryRevertStore implements RevertStoreInterface
             'title', 'status', 'date', 'deleted' => new Field(FieldKind::Value),
             'price' => new Field(FieldKind::Value, numeric: true),
             'amount' => new Field(FieldKind::Value, numeric: true, scale: 2),
+            'state' => new Field(FieldKind::Value, false, hasDefault: true),
+            'points' => new Field(FieldKind::Value, hasDefault: true),
             'updated' => new Field(FieldKind::Automatic),
             'meta' => new Field(FieldKind::Json),
             'options' => new Field(FieldKind::Json, false),

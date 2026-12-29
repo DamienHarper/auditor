@@ -327,6 +327,31 @@ final class RevertPlannerTest extends TestCase
         $this->assertSame([ObstacleKind::Conflict], $this->kinds($plan->obstacles));
     }
 
+    /**
+     * Created without them, then changed without being read again: their entry holds null.
+     */
+    public function testTheDefaultValueOfTheDatabaseIsNotNull(): void
+    {
+        $this->post(['points' => 9, 'state' => 'paid', 'title' => 'B']);
+        $title = ['title' => ['old' => null, 'new' => 'B']];
+        $points = ['points' => ['old' => null, 'new' => 9]];
+        $state = ['state' => ['old' => null, 'new' => 'paid']];
+        $this->assertSame([['update', 'Post#1', ['points' => null, 'title' => null]]], $this->summary($this->plan([$this->update($points + $title)])), 'Created before the audit: it was read.');
+        $this->assertSame([ObstacleKind::UnreadableValue], $this->kinds($this->plan([$this->update($state)])->obstacles), 'It is never null.');
+
+        $this->entry('insert', []);
+        $change = $this->update($points + $title);
+        $this->assertSame([ObstacleKind::UnreadableValue], $this->kinds($this->plan([$change])->obstacles));
+        $plan = $this->plan([$change], ConflictStrategy::Skip);
+        $this->assertSame([['update', 'Post#1', ['title' => null]]], $this->summary($plan));
+        $this->assertSame(['points'], array_column($plan->notices, 'field'));
+
+        $this->assertTrue($this->plan([$this->update(['state' => ['old' => 'new', 'new' => 'paid']])])->isExecutable(), 'It was read since.');
+
+        $this->update(['points' => ['old' => 9, 'new' => null]]);
+        $this->assertTrue($this->plan([$this->update($points)])->isExecutable(), 'An entry tells it.');
+    }
+
     public function testAChangeOfTypeInADocumentIsReverted(): void
     {
         $this->post(['meta' => ['code' => 5]]);

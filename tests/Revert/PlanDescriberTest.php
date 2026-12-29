@@ -23,14 +23,14 @@ final class PlanDescriberTest extends TestCase
         $post = new Reference('Post', '1');
         $author = new Reference('Author', '7');
         $plan = new RevertPlan(['T1'], [
-            new RevertOperation(OperationKind::Create, $post, 'My post', ['title' => 'A', 'rank' => 3, 'draft' => false, 'price' => 1.0, 'author' => $author, 'options' => ['a' => 'é/'], 'note' => null]),
+            new RevertOperation(OperationKind::Create, $post, 'My post', ['title' => 'A', 'rank' => 0, 'draft' => false, 'price' => 1.0, 'author' => $author, 'options' => ['a' => 'é/'], 'note' => null]),
             new RevertOperation(OperationKind::Update, $post, 'Post#1', ['title' => 'A', 'note' => null], ['title' => 'B', 'note' => 'n']),
             new RevertOperation(OperationKind::Delete, $author, ''),
             new RevertOperation(OperationKind::Link, $post, 'My post', field: 'tags', target: new Reference('Tag', '2')),
         ]);
 
         $this->assertSame([
-            ['create', 'Post#1 (My post)', "title: \"A\"\nrank: 3\ndraft: false\nprice: 1.0\nauthor: Author#7\noptions: {\"a\":\"é/\"}\nnote: null"],
+            ['create', 'Post#1 (My post)', "title: \"A\"\nrank: 0\ndraft: false\nprice: 1.0\nauthor: Author#7\noptions: {\"a\":\"é/\"}\nnote: null"],
             ['update', 'Post#1', "title: \"B\" => \"A\"\nnote: \"n\" => null"],
             ['delete', 'Author#7', ''],
             ['link', 'Post#1 (My post)', 'tags: Tag#2'],

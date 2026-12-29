@@ -61,8 +61,15 @@ final readonly class PlanDescriber
             null === $value => 'null',
             $value instanceof \Stringable => (string) $value,
             \is_string($value) => '"'.$value.'"',
-            default => json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION) ?: '?',
+            default => self::json($value),
         });
+    }
+
+    private static function json(mixed $value): string
+    {
+        $json = json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION);
+
+        return false === $json ? '?' : $json;
     }
 
     private function cut(string $text): string

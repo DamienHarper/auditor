@@ -435,6 +435,12 @@ final class RevertPlanner
                     continue;
                 }
 
+                if (null === $before && $field->hasDefault && $this->isDefaultValue($object, $field, $name, $entry)) {
+                    $this->report(ObstacleKind::UnreadableValue, $object, 'its audit entry does not tell the default value that the database gave it', $name);
+
+                    continue;
+                }
+
                 $after = $this->value($object, $name, $change['new'] ?? null);
                 $conflict = !ValueComparator::same($current, $after, $field) && !ValueComparator::same($current, $before, $field);
                 if ($conflict && null !== $before && $this->isDateOfTheChange($object, $name, $after, $entry)) {
@@ -454,6 +460,30 @@ final class RevertPlanner
         }
 
         return new ObjectState($values, $state->trashed);
+    }
+
+    /**
+     * Whether the null that an entry holds for a former value may be the default value of the database: the application
+     * created the object without this field, then changed it without reading it again.
+     */
+    private function isDefaultValue(Reference $object, Field $field, string $name, Entry $change): bool
+    {
+        $isUntold = false;
+        foreach ($this->store->history($object) as $entry) {
+            if ($entry->id >= $change->id) {
+                break;
+            }
+
+            if (TransactionType::Insert->value === $entry->type) {
+                $isUntold = true;
+            }
+
+            if (\array_key_exists($name, $entry->getDiffs())) {
+                $isUntold = false;
+            }
+        }
+
+        return $isUntold || !$field->nullable;
     }
 
     /**
@@ -844,7 +874,7 @@ final class RevertPlanner
             && isset($this->initial[(string) $object]->unreadable[$name])
             && !\in_array($field->kind, [FieldKind::Masked, FieldKind::Automatic], true)
         ) {
-            return new Field(FieldKind::Unreadable, $field->nullable, $field->numeric, $field->scale);
+            return new Field(FieldKind::Unreadable, $field->nullable, $field->numeric, $field->scale, $field->hasDefault);
         }
 
         return $field;
