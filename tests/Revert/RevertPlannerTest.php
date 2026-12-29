@@ -393,6 +393,9 @@ final class RevertPlannerTest extends TestCase
             $this->assertEqualsCanonicalizing([['update', 'Post#1', ['author' => null]], ['delete', 'Author#1', []]], $this->summary($plan));
         }
 
+        // put in the trash by what is reverted, or by something else
+        $this->assertCount(2, $this->plan([...$entries, $this->entry('remove', [])])->operations);
+
         // nothing to empty when the author stays
         $this->assertSame([], $this->plan(\array_slice($entries, 1))->operations);
     }
@@ -447,14 +450,30 @@ final class RevertPlannerTest extends TestCase
     }
 
     /**
+     * The action purged it: it goes back in the trash, with what its entries tell.
+     */
+    public function testAnObjectCreatedThenPurged(): void
+    {
+        $creation = $this->entry('insert', ['title' => ['old' => null, 'new' => 'a']]);
+        $purge = $this->entry('remove', ['title' => ['old' => 'a', 'new' => null], 'secret' => ['old' => '***', 'new' => null], 'deleted' => ['old' => '2026-01-01 00:00:00', 'new' => null]]);
+
+        $plan = $this->plan([$creation, $purge]);
+
+        $this->assertSame([['create', 'Post#1', ['deleted' => '2026-01-01 00:00:00', 'title' => 'a']]], $this->summary($plan));
+        $this->assertSame([ObstacleKind::MaskedValue], array_column($plan->obstacles, 'kind'));
+    }
+
+    /**
      * The action restored it: it goes back where it was.
      */
     public function testAnObjectCreatedThenRestored(): void
     {
-        $this->store->objects['Post#1'] = new ObjectState(['title' => 'a', 'deleted' => null]);
+        $this->store->objects['Post#1'] = new ObjectState(['title' => 'b', 'author' => new Reference('Author', '1'), 'secret' => null, 'deleted' => null]);
+        $this->store->objects['Author#1'] = new ObjectState([]);
 
         $plan = $this->plan([
             $this->entry('insert', ['title' => ['old' => null, 'new' => 'a']]),
+            $this->update(['title' => ['old' => 'a', 'new' => 'b'], 'secret' => ['old' => '***', 'new' => '***'], 'author' => ['old' => ['class' => 'Author', 'label' => 'gone'], 'new' => ['class' => 'Author', 'id' => 1]]]),
             $this->update(['deleted' => ['old' => '2026-01-01 00:00:00', 'new' => null]]),
         ]);
 

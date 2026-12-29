@@ -33,7 +33,7 @@ final class RevertPlanner
     /** @var array<string, ?ObjectState> current states, by object */
     private array $initial = [];
 
-    /** @var array<string, true> objects created by what is reverted, in the trash since: they stay there */
+    /** @var array<string, true> objects created by what is reverted, which are in the trash once reverted */
     private array $leftInTrash = [];
 
     /** @var list<Obstacle> */
@@ -147,9 +147,9 @@ final class RevertPlanner
                             break;
                         }
 
-                        $isLeft = $state?->trashed && $initial?->trashed;
-                        if ($isLeft) {
-                            $state = $initial;
+                        if ($state?->trashed && $initial instanceof ObjectState) {
+                            // it stays there, or goes back there when the action restored it
+                            $state = $initial->trashed ? $initial : new ObjectState([...$initial->values, (string) $softDeleteField => $state->values[$softDeleteField] ?? null], true);
                             $this->leftInTrash[(string) $object] = true;
                         } elseif ($state instanceof ObjectState && !$state->trashed) {
                             if ($this->isReplaced($object, $entry, $reverted)) {
@@ -173,7 +173,9 @@ final class RevertPlanner
                             $state = null;
                         }
 
-                        $this->forget($object, $isLeft);
+                        if (!$state instanceof ObjectState || $initial instanceof ObjectState) {
+                            $this->forget($object, $state === $initial);
+                        }
 
                         break;
 
@@ -225,6 +227,13 @@ final class RevertPlanner
                         $this->report(ObstacleKind::Unsupported, $object, \sprintf('the operation "%s" is unknown', $entry->type));
                 }
             }
+        }
+
+        if (!$state instanceof ObjectState && $initial?->trashed) {
+            // created, then soft deleted, by what is reverted
+            $this->leftInTrash[(string) $object] = true;
+
+            return $initial;
         }
 
         return $state;
@@ -830,9 +839,10 @@ final class RevertPlanner
         $previous = [];
         if (isset($this->leftInTrash[(string) $object])) {
             // its row must not prevent the deletion of the objects it refers to
-            $values = array_map(static fn (): null => null, array_filter($values, fn (mixed $value, string $name): bool => $this->isEmptied($object, $name, $value), ARRAY_FILTER_USE_BOTH));
-            $previous = array_intersect_key($state->values, $values);
-        } elseif ($initial instanceof ObjectState) {
+            $values = [...$values, ...array_map(static fn (): null => null, array_filter($values, fn (mixed $value, string $name): bool => $this->isEmptied($object, $name, $value), ARRAY_FILTER_USE_BOTH))];
+        }
+
+        if ($initial instanceof ObjectState) {
             $values = array_filter(
                 $values,
                 fn (mixed $value, string $name): bool => !ValueComparator::same($value, $initial->values[$name] ?? null, $this->field($object, $name)),
@@ -1051,7 +1061,7 @@ final class RevertPlanner
     /**
      * Forgets what the entries do not tell of an object whose creation is undone: nothing is put back in it.
      *
-     * @param bool $isLeft whether it is left as it is, whatever changed it since
+     * @param bool $isLeft whether it is left as it is (deleted, or in the trash), whatever changed it since
      */
     private function forget(Reference $object, bool $isLeft): void
     {
