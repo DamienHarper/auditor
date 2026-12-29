@@ -230,6 +230,7 @@ final class Entry
     public function getDiffSource(): ?array;       // entity metadata (schema v2 only)
     public function getDiffTarget(): ?array;       // association target (schema v2 only)
     public function isSnapshot(): bool;            // insert written by audit:snapshot (schema v2 only)
+    public function isDirect(): bool;              // update/remove of a statement run outside of the ORM (schema v2 only)
     public function isDeepDiff(string $field): bool;   // the field's changeset is a JSON deep diff
     public static function isDiffLeaf(array $node): bool; // leaf ({old}, {new}, {old, new}) of a deep diff
     public function toArray(): array;              // flat array used by exports (same keys for v1 and v2)

@@ -256,6 +256,21 @@ final class Entry
     }
 
     /**
+     * Tells whether this entry records a change made by an UPDATE or DELETE statement run outside of the ORM (a DQL,
+     * DBAL or SQL statement audited by the `direct_queries` option of a provider; schema_version >= 2 only).
+     *
+     * Such an 'update' or 'remove' entry carries "direct": true in its diffs envelope.
+     */
+    public function isDirect(): bool
+    {
+        if ($this->schemaVersion < 2) {
+            return false;
+        }
+
+        return true === ($this->decodedDiffs()['direct'] ?? null);
+    }
+
+    /**
      * Returns a flat associative array suitable for CSV/JSON/NDJSON export.
      * Blame fields are expanded from the unified blame structure for consistent output
      * regardless of schema version.

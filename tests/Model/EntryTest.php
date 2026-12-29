@@ -264,6 +264,32 @@ final class EntryTest extends TestCase
         $this->assertFalse($legacy->isSnapshot(), 'The marker is only read on schema_version >= 2.');
     }
 
+    public function testIsDirectReadsTheMarker(): void
+    {
+        $changes = ['title' => ['new' => 'Bar', 'old' => 'Foo']];
+        $direct = Entry::fromArray([
+            'schema_version' => 2,
+            'type' => 'update',
+            'diffs' => json_encode(['source' => [], 'changes' => $changes, 'direct' => true]),
+        ]);
+        $update = Entry::fromArray([
+            'schema_version' => 2,
+            'type' => 'update',
+            'diffs' => json_encode(['source' => [], 'changes' => $changes]),
+        ]);
+        $legacy = Entry::fromArray([
+            'schema_version' => 1,
+            'type' => 'update',
+            'diffs' => json_encode(['direct' => true]),
+        ]);
+
+        $this->assertTrue($direct->isDirect(), 'An entry carrying the marker records a direct query.');
+        $this->assertSame($changes, $direct->getDiffs(), 'getDiffs() does not expose the marker.');
+        $this->assertFalse($direct->isSnapshot());
+        $this->assertFalse($update->isDirect(), 'An entry without the marker records a flush.');
+        $this->assertFalse($legacy->isDirect(), 'The marker is only read on schema_version >= 2.');
+    }
+
     public function testIsDeepDiffUsesTheMarkerWhenPresent(): void
     {
         $entry = Entry::fromArray([

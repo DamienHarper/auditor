@@ -114,6 +114,14 @@ foreach ($entry->getDiffs() as $field => $change) {
 The snapshot commands of the providers record the objects that existed before auditing started as `insert`
 entries flagged with `"snapshot": true`. `$entry->isSnapshot()` tells them from real creations.
 
+### Direct queries
+
+A provider can audit the `UPDATE` and `DELETE` statements run outside of the ORM (a DQL, DBAL or SQL statement): the
+Doctrine provider does with its [`direct_queries`](https://damienharper.github.io/auditor-docs/auditor-doctrine-provider/providers/doctrine/direct-queries) option. Their `update`
+and `remove` entries are those of a flush, flagged with `"direct": true` in the diffs envelope: `$entry->isDirect()`
+tells them apart. Entries written before auditor 5.4, and by providers that do not audit such statements, are never
+direct.
+
 ### Labels and masked values
 
 A field configured with `#[DiffLabel]` is recorded as `{"value": …, "label": …}` instead of a bare value, so that
