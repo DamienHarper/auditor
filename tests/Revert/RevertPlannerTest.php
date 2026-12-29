@@ -28,6 +28,8 @@ final class RevertPlannerTest extends TestCase
 
     private int $lastId = 0;
 
+    private string $transaction = 'tx';
+
     protected function setUp(): void
     {
         $this->store = new InMemoryRevertStore();
@@ -142,6 +144,65 @@ final class RevertPlannerTest extends TestCase
 
         $this->assertSame([['update', 'Post#1', ['meta' => $before]]], $this->summary($plan));
         $this->assertSame([], $plan->notices);
+    }
+
+    /**
+     * The entry is the same for a document replaced by null and for null replaced by an empty document.
+     */
+    public function testAnEmptyChangeOfAJsonColumn(): void
+    {
+        $change = fn (): Entry => $this->update(['meta' => []], ['meta']);
+        $this->entry('insert', ['meta' => ['a' => ['new' => 1]]], ['deep_diffs' => ['meta']]);
+        $this->update(['meta' => ['b' => ['new' => 2]]], ['meta']);
+        $toNull = $change();
+        $toEmpty = $change();
+        $this->update(['title' => ['old' => 'A', 'new' => 'B']]);
+
+        $this->post(['meta' => null]);
+        $plan = $this->plan([$toNull]);
+        $this->assertSame([['update', 'Post#1', ['meta' => ['a' => 1, 'b' => 2]]]], $this->summary($plan));
+        $this->assertSame([], [...$plan->obstacles, ...$plan->notices]);
+
+        $this->post(['meta' => []]);
+        $this->assertSame([['update', 'Post#1', ['meta' => null]]], $this->summary($this->plan([$toEmpty])));
+
+        $this->post(['meta' => ['since' => 1]]);
+        $this->assertSame([ObstacleKind::Conflict], $this->kinds($this->plan([$toNull])->obstacles));
+
+        // the history of a deleted object is read in the same way
+        $this->store->objects = [];
+        $this->assertSame([['create', 'Post#1', ['meta' => [], 'title' => 'B']]], $this->summary($this->plan([$this->entry('remove', [])])));
+        $change();
+        $this->entry('insert', ['meta' => ['c' => ['new' => 3]]], ['deep_diffs' => ['meta']]);
+        $change();
+        $this->assertSame([['create', 'Post#1', ['meta' => null]]], $this->summary($this->plan([$this->entry('remove', [])])));
+    }
+
+    public function testADocumentReplacedByNullThatTheHistoryDoesNotTell(): void
+    {
+        $this->post(['meta' => null, 'title' => 'B']);
+        $this->update(['meta' => ['a' => ['new' => 1]]], ['meta']);
+        $change = $this->update(['meta' => [], 'title' => ['old' => 'A', 'new' => 'B']], ['meta']);
+
+        $this->assertSame([ObstacleKind::UnreadableValue], $this->kinds($this->plan([$change])->obstacles));
+        $plan = $this->plan([$change], ConflictStrategy::Skip);
+        $this->assertSame([['update', 'Post#1', ['title' => 'A']]], $this->summary($plan));
+        $this->assertSame('meta', $plan->notices[0]->field);
+    }
+
+    public function testADocumentEmptiedBeforeTheDeletionIsNoticed(): void
+    {
+        $this->entry('insert', ['meta' => ['a' => ['new' => 1]], 'options' => ['a' => ['new' => 1]]], ['deep_diffs' => ['meta', 'options']]);
+        $this->update(['meta' => ['a' => ['old' => 1]], 'options' => ['a' => ['old' => 1]]], ['meta', 'options']);
+        $plan = $this->plan([$this->entry('remove', [])]);
+
+        $this->assertSame([['create', 'Post#1', ['meta' => null, 'options' => []]]], $this->summary($plan));
+        $this->assertSame([ObstacleKind::UnknownState], $this->kinds($plan->notices));
+        $this->assertSame('meta', $plan->notices[0]->field);
+
+        $this->update(['meta' => ['b' => ['new' => 2]]], ['meta']);
+        $plan = $this->plan([$this->entry('remove', [])]);
+        $this->assertSame([], $plan->notices, 'Filled again since.');
     }
 
     public function testAnEmptyDocumentThatNoEntryTellsIsNoticed(): void
@@ -350,6 +411,90 @@ final class RevertPlannerTest extends TestCase
         $update = $this->update([$field => ['old' => $value, 'new' => $value]]);
         $this->assertSame([ObstacleKind::Conflict], $this->kinds($this->plan([$insert])->obstacles));
         $this->assertTrue($this->plan([$insert, $update], ConflictStrategy::Skip)->isExecutable(), 'Unless the action changed it itself.');
+    }
+
+    public function testAnObjectLeftAsItIsKeepsItsLinks(): void
+    {
+        $this->post(['title' => 'Since', 'status' => 'published']);
+        $this->store->links = ['Post#1.tags.Tag#2'];
+        $this->store->objects['Tag#2'] = new ObjectState([]);
+        $entries = [
+            $this->entry('insert', ['title' => ['old' => null, 'new' => 'New'], 'status' => ['old' => null, 'new' => 'draft']]),
+            $this->link('associate', 2),
+            $this->update(['status' => ['old' => 'draft', 'new' => 'published']]),
+        ];
+
+        $plan = $this->plan($entries, ConflictStrategy::Skip);
+        $this->assertSame([ObstacleKind::Conflict], $this->kinds($plan->notices));
+        $this->assertTrue($plan->isEmpty());
+    }
+
+    public function testAnObjectDeletedThenCreatedAgainByTheSameTransactionHasItsFormerValues(): void
+    {
+        $this->transaction = 'before';
+        $this->entry('insert', ['title' => ['old' => null, 'new' => 'A'], 'price' => ['old' => null, 'new' => 1]]);
+        $this->transaction = 'tx';
+        // the providers write the insertions first
+        $entries = [
+            $this->entry('insert', ['title' => ['old' => null, 'new' => 'B'], 'price' => ['old' => null, 'new' => 2]]),
+            $this->entry('remove', []),
+        ];
+        $this->post(['title' => 'B', 'price' => 2]);
+
+        $plan = $this->plan($entries);
+        $this->assertSame([['update', 'Post#1', ['price' => 1, 'title' => 'A']]], $this->summary($plan));
+        $this->assertSame([], $plan->obstacles);
+
+        $this->store->objects = [];
+        $this->assertSame([['create', 'Post#1', ['price' => 1, 'title' => 'A']]], $this->summary($this->plan($entries)), 'It was deleted since.');
+    }
+
+    /**
+     * Without entry before the transaction, the object that exists now was created last.
+     */
+    public function testAnObjectReplacedWithoutHistory(): void
+    {
+        $source = ['id' => 7, 'class' => 'Author'];
+        $entries = [
+            $this->entry('insert', ['title' => ['old' => null, 'new' => 'B']], [], $source),
+            $this->entry('remove', ['title' => ['old' => 'A', 'new' => null]], [], $source),
+        ];
+        $this->store->objects['Author#7'] = new ObjectState(['title' => 'B']);
+        $this->assertSame([['update', 'Author#7', ['title' => 'A']]], $this->summary($this->plan($entries)));
+
+        $this->store->objects = [];
+        $this->assertTrue($this->plan($entries)->isEmpty(), 'Created, then deleted.');
+    }
+
+    public function testAnObjectCreatedThenDeletedByTheSameTransactionIsNotCreated(): void
+    {
+        $this->transaction = 'before';
+        $this->entry('insert', ['title' => ['old' => null, 'new' => 'Former object of the same id']]);
+        $this->entry('remove', []);
+        $this->link('dissociate', 2);
+        $this->transaction = 'tx';
+        $entries = [
+            $this->entry('insert', ['title' => ['old' => null, 'new' => 'A']]),
+            $this->entry('remove', []),
+        ];
+
+        $plan = $this->plan($entries);
+        $this->assertTrue($plan->isEmpty());
+        $this->assertSame([], $plan->obstacles);
+    }
+
+    public function testWhatWasCreatedByTheActionAndDeletedSinceIsNoObstacle(): void
+    {
+        $entries = [
+            $this->entry('insert', ['title' => ['old' => null, 'new' => 'A']]),
+            $this->update(['title' => ['old' => 'A', 'new' => 'B']]),
+        ];
+        $plan = $this->plan($entries);
+        $this->assertTrue($plan->isEmpty());
+        $this->assertSame([], [...$plan->obstacles, ...$plan->notices]);
+
+        $snapshot = [$this->entry('insert', [], ['snapshot' => true]), $this->update(['title' => ['old' => 'A', 'new' => 'B']])];
+        $this->assertSame([ObstacleKind::ObjectMissing], $this->kinds($this->plan($snapshot)->obstacles), 'A snapshot creates nothing.');
     }
 
     public function testASnapshotIsNoCreation(): void
@@ -633,7 +778,7 @@ final class RevertPlannerTest extends TestCase
             'schema_version' => 2,
             'type' => $type,
             'object_id' => (string) $source['id'],
-            'transaction_id' => 'tx',
+            'transaction_id' => $this->transaction,
             'diffs' => json_encode(['source' => $source] + (null === $changes ? [] : ['changes' => $changes]) + $diffs, JSON_THROW_ON_ERROR),
             'created_at' => new \DateTimeImmutable('2026-01-01 00:00:'.$this->lastId),
         ]);

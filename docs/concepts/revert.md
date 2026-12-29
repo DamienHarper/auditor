@@ -29,7 +29,8 @@ is not enough.
   change. The values are written in the properties, without the setters nor the validation of the application.
 - The revert is **audited as any other change**. Its entries carry a blame context of type `revert`, whose `data`
   holds the ids of the reverted transactions; the entries of the action stay as they are. A revert is an action too:
-  it can be reverted.
+  it can be reverted. Its [origin](../history.md) is the one of the context it ran in (`data.origin`): a command, a
+  message handler, or an AI agent, whose name and run are kept in `data` too.
 - What happened outside of the database is not undone: an e-mail sent, a payment, a file deleted, a message
   dispatched by a listener.
 
@@ -95,7 +96,7 @@ the time of the action, within a minute. The revert leaves it as it is, or lets 
 | `Conflict` | The value, or the created object, was changed since | left as it is |
 | `ObjectMissing` | The changed object does not exist any more | left out |
 | `MaskedValue` | The entry holds a [masked](masking.md) value | left out |
-| `UnreadableValue` | The entry does not hold the value (a binary field) | left out |
+| `UnreadableValue` | The value cannot be read from the entries: a binary field, a field that is not audited any more, a JSON document whose former content no entry tells | left out |
 | `UnknownField` | The field or the relation does not exist any more | left out |
 | `UnknownState` | The entries do not tell the values of the deleted object, or when it was put in the trash before that | left out |
 | `ReferenceMissing` | An object that the value refers to does not exist any more | left out |
@@ -127,9 +128,13 @@ therefore give its hash. One that does not is an `Altered` obstacle, whatever th
 erase personal data, even with its `redaction` checkpoint: what was erased does not come back.
 
 - **Without integrity, a falsified entry cannot be told from a genuine one.** The same goes for the entries written
-  before integrity was enabled, until they are adopted.
-- **Only the entries that the revert reads are checked**, each one alone. An entry added by hand with a hash of its own,
-  or one that was deleted, is found by `audit:verify`: run it first when the audit itself is in doubt.
+  before integrity was enabled, until they are adopted. An entry without hash that was written after the first chained
+  one is an `Altered` obstacle: it lost its hash.
+- **While `audit:integrity:adopt` runs**, the entries it has not linked yet are taken for such entries: wait for its end
+  before a revert.
+- **Only the entries that the revert reads are checked**, each one alone. A hash takes no key: an entry modified and given
+  the hash of its new content, one added by hand, or one that was deleted, is found by `audit:verify` only. Run it first
+  when the audit itself is in doubt.
 
 ## 🚫 Limits
 
@@ -138,7 +143,10 @@ What a revert cannot do, whatever the provider:
 - **Nothing outside of the database is undone**: e-mails, payments, files, calls to other services, messages already
   dispatched. The listeners of the application run again, for the changes of the revert.
 - **What was not audited does not come back**: rows changed by a direct query or by the database itself
-  (`ON DELETE CASCADE`), ignored, masked and binary fields, links lost with a deleted object.
+  (`ON DELETE CASCADE`), ignored, masked and binary fields, links lost with a deleted object. A field that is ignored
+  today is not put back either, even when the entries of the action hold its former value.
+- **A nullable JSON field that was emptied may come back `null` instead of `[]`**, or the other way round: some entries are
+  the same for both. The plan has a notice when it cannot tell.
 - **A deleted object must be known from its creation**, or its `remove` entry must hold its values
   (`full_snapshot_on_remove`). Entries removed by the retention are lost for the revert too. An object purged after it
   was put in the trash by an earlier action needs that snapshot as well.
@@ -152,7 +160,8 @@ What a revert cannot do, whatever the provider:
 - **Two values that were exchanged between two objects cannot be put back** when they are unique in the database.
 - **A date that the action set to the current time** (`approved_at`), and that was changed again since, is taken for a date
   of last update: it is left as it is, and the plan does not tell it.
-- **`Rejected` and `Unsupported` obstacles have their reason in English**, from the database or the provider.
+- **`Rejected` and `Unsupported` obstacles have their reason in English**, from the database or the provider. The one
+  of a listener is the message of its exception.
 
 The pages of the providers tell the limits of each: [Doctrine](https://damienharper.github.io/auditor-docs/auditor-doctrine-provider/providers/doctrine/revert#-limits),
 [Eloquent](https://damienharper.github.io/auditor-docs/auditor-eloquent-provider/providers/eloquent/revert#-limits).

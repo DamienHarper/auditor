@@ -118,7 +118,7 @@ final readonly class BlameContext
         ?UserInterface $user = null,
     ): self;
 
-    // the changes that revert transactions
+    // the changes that revert transactions; $within: the enclosing context, whose user, type and agent are kept
     public static function revert(array $transactionIds, ?self $within = null): self;
 
     public function toArray(): array;         // value of the `via` key
@@ -623,7 +623,8 @@ interface ReverterInterface                    // implemented by the providers
 {
     // list<string>|string $transactionIds
     public function plan(array|string $transactionIds, ConflictStrategy $strategy = ConflictStrategy::Refuse): RevertPlan;
-    public function revert(array|string $transactionIds, ConflictStrategy $strategy = ConflictStrategy::Refuse): RevertPlan;
+    // with $fingerprint, the plan that was shown is written, or nothing
+    public function revert(array|string $transactionIds, ConflictStrategy $strategy = ConflictStrategy::Refuse, ?string $fingerprint = null): RevertPlan;
     public function findAgentRun(string $run): array; // list<string>: transactions of a run of an AI agent
 }
 
@@ -637,6 +638,8 @@ final readonly class RevertPlan
     public array $notices;                     // list<Obstacle>, what is not put back
     public function isEmpty(): bool;
     public function isExecutable(): bool;
+    public function fingerprint(): string;      // tells whether two plans are the same
+    public function with(array $obstacles, array $notices = []): self; // for the providers
 }
 
 final readonly class RevertOperation

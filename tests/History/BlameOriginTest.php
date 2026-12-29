@@ -46,6 +46,14 @@ final class BlameOriginTest extends TestCase
 
         yield 'other context with firewall' => [['username' => 'alice', 'user_firewall' => 'main', 'via' => ['type' => 'api_token']], BlameOrigin::Http];
 
+        yield 'revert of a user' => [['username' => 'alice', 'user_firewall' => 'main', 'via' => ['type' => 'revert', 'label' => 'T1', 'data' => ['transactions' => ['T1']]]], BlameOrigin::Http];
+
+        yield 'revert run by a command' => [['via' => ['type' => 'revert', 'label' => 'T1', 'data' => ['origin' => 'console']]], BlameOrigin::Console];
+
+        yield 'revert asked by an agent' => [['username' => 'alice', 'user_firewall' => 'main', 'via' => ['type' => 'revert', 'label' => 'T1', 'data' => ['origin' => 'agent', 'agent' => 'support']]], BlameOrigin::Agent];
+
+        yield 'origin of another context' => [['via' => ['type' => 'import', 'data' => ['origin' => 'console']]], BlameOrigin::System];
+
         yield 'other context' => [['via' => ['type' => 'import']], BlameOrigin::System];
     }
 }

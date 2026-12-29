@@ -147,6 +147,8 @@ $items = new HistoryGrouper(extractor: $extractor)->group($entries);
 The blame context wins over the firewall: a message handled on behalf of a user carries that user, but the change
 was made by the worker. Providers can filter on the origin (see their documentation).
 
+A [revert](concepts/revert.md) has the origin of the context it ran in: the command, the worker or the agent that made it.
+
 ## 🏷️ Labels
 
 - `DH\Auditor\Contract\FieldLabelResolverInterface::resolve(string $entity, string $field): string` gives the label

@@ -74,11 +74,13 @@ final class HistoryGrouperTest extends TestCase
         $items = HistoryGrouper::byTransaction([
             EntryFactory::entry('update', 'App\Post', '1', $changes, 'T2', ['id' => 1, 'username' => 'alice', 'via' => ['type' => 'agent', 'label' => 'support', 'data' => ['tool' => 'rename']]]),
             EntryFactory::entry('update', 'App\Post', '1', $changes, 'T1', ['via' => ['type' => 'agent']]),
+            EntryFactory::entry('update', 'App\Post', '1', $changes, 'T0', ['via' => ['type' => 'revert', 'label' => 'T2', 'data' => ['origin' => 'agent', 'agent' => 'support']]]),
         ]);
 
         $this->assertSame('support', $items[0]->agent);
         $this->assertSame('alice', $items[0]->username, 'The person the agent acts for stays the user.');
         $this->assertNull($items[1]->agent);
+        $this->assertSame('support', $items[2]->agent, 'A revert that an agent asked for.');
     }
 
     public function testCustomKey(): void

@@ -275,7 +275,8 @@ or several transactions wrote, all or nothing, through the ORM; the revert is au
 ```php
 $plan = $reverter->plan($entry->transactionId);        // writes nothing: ->operations, ->obstacles, ->notices
 if ($plan->isExecutable()) {
-    $reverter->revert($entry->transactionId);          // RevertException ($plan) when an obstacle appeared
+    // this plan or nothing: RevertException ($plan) when an obstacle appeared, or when the plan changed since
+    $reverter->revert($entry->transactionId, fingerprint: $plan->fingerprint());
 }
 $reverter->revert($reverter->findAgentRun($run), ConflictStrategy::Skip); // Refuse (default), Skip, Overwrite
 ```

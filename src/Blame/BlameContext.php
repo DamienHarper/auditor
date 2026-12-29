@@ -80,11 +80,22 @@ final readonly class BlameContext
      *
      * @param list<string> $transactionIds the transactions reverted
      * @param null|self    $within         context the revert runs in, usually BlameContextStack::current(): its user is
-     *                                     taken over
+     *                                     taken over, and its type is written as the "origin" of the revert, with the
+     *                                     name and the run of an AI agent
      */
     public static function revert(array $transactionIds, ?self $within = null): self
     {
-        return new self(self::REVERT, $transactionIds[0] ?? null, ['transactions' => $transactionIds], $within?->user);
+        $data = ['transactions' => $transactionIds];
+        if (self::REVERT === $within?->type) {
+            $data += $within->data;
+        } elseif ($within instanceof self) {
+            $data['origin'] = $within->type;
+            if (BlameOrigin::AGENT_CONTEXT === $within->type) {
+                $data += ['agent' => $within->label] + $within->data;
+            }
+        }
+
+        return new self(self::REVERT, $transactionIds[0] ?? null, $data, $within?->user);
     }
 
     /**

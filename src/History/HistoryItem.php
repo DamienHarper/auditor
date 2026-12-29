@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace DH\Auditor\History;
 
+use DH\Auditor\Blame\BlameContext;
 use DH\Auditor\Exception\InvalidArgumentException;
 use DH\Auditor\Model\Entry;
 use DH\Auditor\Tests\History\HistoryGrouperTest;
@@ -65,7 +66,16 @@ final class HistoryItem
      * Name of the AI agent that made the change, for the author, null when no agent did.
      */
     public ?string $agent {
-        get => BlameOrigin::Agent === $this->origin ? $this->via['label'] ?? null : null;
+        get {
+            if (BlameOrigin::Agent !== $this->origin) {
+                return null;
+            }
+
+            // a revert keeps the name of the agent that asked for it apart from its own label
+            $agent = BlameContext::REVERT === ($this->via['type'] ?? null) ? $this->via['data']['agent'] ?? null : $this->via['label'] ?? null;
+
+            return \is_string($agent) ? $agent : null;
+        }
     }
 
     /**

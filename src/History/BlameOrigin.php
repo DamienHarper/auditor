@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace DH\Auditor\History;
 
+use DH\Auditor\Blame\BlameContext;
 use DH\Auditor\Model\Entry;
 
 /**
@@ -34,11 +35,14 @@ enum BlameOrigin: string
 
     /**
      * The blame context wins over the firewall: a message handled on behalf of a user carries that user, but the
-     * change was made by the worker. In the same way, an agent acts for the user of the request.
+     * change was made by the worker. In the same way, an agent acts for the user of the request. A revert has the origin
+     * of the context it ran in (see BlameContext::revert()).
      */
     public static function fromEntry(Entry $entry): self
     {
-        return match ($entry->via['type'] ?? null) {
+        $type = $entry->via['type'] ?? null;
+
+        return match (BlameContext::REVERT === $type ? $entry->via['data']['origin'] ?? null : $type) {
             self::CONSOLE_CONTEXT => self::Console,
             self::MESSENGER_CONTEXT => self::Messenger,
             self::AGENT_CONTEXT => self::Agent,
