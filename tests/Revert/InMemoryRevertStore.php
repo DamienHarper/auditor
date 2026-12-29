@@ -75,7 +75,7 @@ final class InMemoryRevertStore implements RevertStoreInterface
     public function history(Reference $object): iterable
     {
         foreach ($this->entries as $entry) {
-            if ($entry->objectId === $object->id && ($entry->getDiffSource()['class'] ?? null) === $object->class) {
+            if ($entry->objectId === $object->id && ($entry->getDiffSource()['class'] ?? $entry->entity) === $object->class) {
                 yield $entry;
             }
         }

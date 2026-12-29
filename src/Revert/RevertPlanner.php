@@ -454,15 +454,18 @@ final class RevertPlanner
             }
 
             if ($entry->schemaVersion < 2) {
-                return false;
+                $isKnown = false;
+
+                continue;
             }
 
             $isUncertain = false;
-            $document = $entry->isDeepDiff($name) ? self::documentAfter($entry, $diff, $field, $document, $isUncertain) : $this->value($object, $name, $diff['new'] ?? null);
+            $document = $entry->isDeepDiff($name) ? self::documentAfter($diff, $field, $document, $isUncertain) : $this->value($object, $name, $diff['new'] ?? null);
         }
 
-        if ($isKnown && $isUncertain) {
-            $this->noticeEmptyDocument($object, $name);
+        if ($isUncertain) {
+            // null or an empty document: the change led to null, so it was not null already
+            $document = [];
         }
 
         return $isKnown;
@@ -475,11 +478,11 @@ final class RevertPlanner
      * @param bool                    $isUncertain set to true when a nullable field was emptied: the entry is the same
      *                                             for null and for an empty document
      */
-    private static function documentAfter(Entry $entry, array $diff, Field $field, mixed $document, bool &$isUncertain): mixed
+    private static function documentAfter(array $diff, Field $field, mixed $document, bool &$isUncertain): mixed
     {
         if ([] === $diff) {
             // null to an empty document, or a document to null
-            return TransactionType::Insert->value === $entry->type || null === $document ? [] : null;
+            return null === $document ? [] : null;
         }
 
         $after = JsonDiff::apply($diff, \is_array($document) ? $document : null);
@@ -566,7 +569,7 @@ final class RevertPlanner
 
                 $uncertain[$name] = false;
                 $values[$name] = $entry->isDeepDiff($name)
-                    ? self::documentAfter($entry, $change, $field, $values[$name] ?? null, $uncertain[$name])
+                    ? self::documentAfter($change, $field, $values[$name] ?? null, $uncertain[$name])
                     : $this->value($object, $name, $change['new'] ?? null);
             }
         }

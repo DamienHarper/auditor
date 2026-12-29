@@ -188,6 +188,28 @@ final class RevertPlannerTest extends TestCase
         $plan = $this->plan([$change], ConflictStrategy::Skip);
         $this->assertSame([['update', 'Post#1', ['title' => 'A']]], $this->summary($plan));
         $this->assertSame('meta', $plan->notices[0]->field);
+
+        $this->post(['meta' => []]);
+        $plan = $this->plan([$this->update(['meta' => []], ['meta'])]);
+        $this->assertSame([['update', 'Post#1', ['meta' => null]]], $this->summary($plan), 'Only null leads to an empty document.');
+        $this->assertSame([], $plan->obstacles);
+    }
+
+    public function testAnEmptiedDocumentReplacedByNull(): void
+    {
+        $this->entry('insert', ['meta' => ['a' => ['new' => 1]]], ['deep_diffs' => ['meta']]);
+        $this->update(['meta' => ['a' => ['old' => 1]]], ['meta']);
+        $this->post(['meta' => null]);
+        $change = $this->update(['meta' => []], ['meta']);
+
+        $this->assertSame([['update', 'Post#1', ['meta' => []]]], $this->summary($this->plan([$change])));
+
+        $this->entry('insert', ['title' => ['old' => null, 'new' => 'Another object of the same id']]);
+        $this->assertTrue($this->plan([$this->update(['meta' => []], ['meta'])])->isEmpty(), 'Null became an empty document, then null again.');
+
+        // an entry of an older format, which nobody reads
+        array_splice($this->store->entries, 1, 1, [Entry::fromArray(['id' => 2, 'entity' => 'Post', 'schema_version' => 1, 'type' => 'update', 'object_id' => '1', 'diffs' => json_encode(['source' => ['id' => 1, 'class' => 'Post'], 'meta' => ['b' => ['new' => 1]]], JSON_THROW_ON_ERROR)])]);
+        $this->assertSame([ObstacleKind::UnreadableValue], $this->kinds($this->plan([$change])->obstacles));
     }
 
     public function testADocumentEmptiedBeforeTheDeletionIsNoticed(): void
@@ -203,6 +225,11 @@ final class RevertPlannerTest extends TestCase
         $this->update(['meta' => ['b' => ['new' => 2]]], ['meta']);
         $plan = $this->plan([$this->entry('remove', [])]);
         $this->assertSame([], $plan->notices, 'Filled again since.');
+
+        $this->update(['meta' => ['a' => ['old' => 1], 'b' => ['old' => 2]]], ['meta']);
+        $this->entry('insert', ['title' => ['old' => null, 'new' => 'Another object of the same id']]);
+        $plan = $this->plan([$this->entry('remove', [])]);
+        $this->assertSame([], $plan->notices, 'Its document was never filled.');
     }
 
     public function testAnEmptyDocumentThatNoEntryTellsIsNoticed(): void
