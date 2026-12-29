@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace DH\Auditor\Revert;
 
+use DH\Auditor\Masking\Masker;
+
 /**
  * Puts the deletions and the creations of a plan in an order that the foreign keys of the database allow. When objects
  * refer to each other, no order does: the reference that may be empty is written apart, before the deletions or after the
  * creations.
  *
  * @see OperationSorterTest
+ * @see \DH\Auditor\Tests\Revert\OperationSorterTest
  */
 final readonly class OperationSorter
 {
@@ -19,11 +22,13 @@ final readonly class OperationSorter
      * An object is deleted before the ones it refers to. A soft deleted one keeps its row: its references to the objects
      * really deleted are emptied too.
      *
-     * @param list<RevertOperation> $deletions
+     * @param list<RevertOperation>                  $deletions
+     * @param null|\Closure(Reference, string): bool $isWritable whether a field of an object can be emptied
+     * @param null|\Closure(Reference, string): bool $isFree     whether the database empties a reference by itself
      *
      * @return array{list<RevertOperation>, list<RevertOperation>} the deletions, and the updates to write before them
      */
-    public function deletions(array $deletions): array
+    public function deletions(array $deletions, ?\Closure $isWritable = null, ?\Closure $isFree = null): array
     {
         $deleted = [];
         foreach ($deletions as $deletion) {
@@ -31,20 +36,29 @@ final readonly class OperationSorter
         }
 
         // nothing prevents the soft deletion of an object that another one refers to
-        $isFree = static fn (Reference $target): bool => !$deleted[(string) $target];
-        [$sorted, $emptied] = $this->sort($deletions, static fn (RevertOperation $operation): array => $operation->previous, $isFree);
+        $isIgnored = static fn (RevertOperation $operation, string $name, Reference $target): bool => !$deleted[(string) $target] || $isFree instanceof \Closure && $isFree($operation->object, $name);
+        $isEmptiable = fn (RevertOperation $operation, string $name): bool => $this->isOptional($operation, $name) && (!$isWritable instanceof \Closure || $isWritable($operation->object, $name));
+        [$sorted, $emptied] = $this->sort($deletions, static fn (RevertOperation $operation): array => $operation->previous, $isIgnored, $isEmptiable);
         $updates = [];
         foreach ($deletions as $deletion) {
             $fields = $emptied[(string) $deletion->object] ?? [];
             foreach ($this->isSoftDeleted($deletion->object) ? $deletion->previous : [] as $name => $value) {
                 // what is not audited would be lost without a trace
-                if ($value instanceof Reference && ($deleted[(string) $value] ?? false) && FieldKind::Association === $this->field($deletion, $name)?->kind && $this->isOptional($deletion, $name)) {
+                if ($value instanceof Reference && ($deleted[(string) $value] ?? false) && $this->isAudited($deletion, $name) && $isEmptiable($deletion, $name)) {
                     $fields[$name] = $value;
                 }
             }
 
             if ([] !== $fields) {
-                $updates[] = new RevertOperation(OperationKind::Update, $deletion->object, $deletion->label, array_fill_keys(array_keys($fields), null), $fields);
+                $empty = array_fill_keys(array_keys($fields), null);
+                foreach (array_keys($fields) as $name) {
+                    if (!$this->isAudited($deletion, $name)) {
+                        // the audit hides it
+                        $fields[$name] = Masker::HIDDEN_VALUE;
+                    }
+                }
+
+                $updates[] = new RevertOperation(OperationKind::Update, $deletion->object, $deletion->label, $empty, $fields);
             }
         }
 
@@ -60,7 +74,7 @@ final readonly class OperationSorter
      */
     public function creations(array $creations): array
     {
-        [$sorted, $emptied] = $this->sort($creations, static fn (RevertOperation $operation): array => $operation->values, static fn (): bool => false);
+        [$sorted, $emptied] = $this->sort($creations, static fn (RevertOperation $operation): array => $operation->values, static fn (): bool => false, $this->isOptional(...));
         $updates = [];
         foreach ($sorted as $i => $creation) {
             $fields = $emptied[(string) $creation->object] ?? [];
@@ -78,13 +92,14 @@ final readonly class OperationSorter
      * The operations, each after the ones on the objects that its values refer to, and the references to empty for that,
      * by object and field.
      *
-     * @param list<RevertOperation>                           $operations
-     * @param \Closure(RevertOperation): array<string, mixed> $values
-     * @param \Closure(Reference): bool                       $isFree     whether a reference to the object may be left out of the order
+     * @param list<RevertOperation>                              $operations
+     * @param \Closure(RevertOperation): array<string, mixed>    $values
+     * @param \Closure(RevertOperation, string, Reference): bool $isIgnored   whether a reference may be left out of the order
+     * @param \Closure(RevertOperation, string): bool            $isEmptiable
      *
      * @return array{list<RevertOperation>, array<string, array<string, Reference>>}
      */
-    private function sort(array $operations, \Closure $values, \Closure $isFree): array
+    private function sort(array $operations, \Closure $values, \Closure $isIgnored, \Closure $isEmptiable): array
     {
         $remaining = [];
         $references = [];
@@ -112,9 +127,10 @@ final readonly class OperationSorter
             }
 
             $cycle = self::cycle($remaining, $references);
-            $key = array_find_key($cycle, static fn (string $name, string $key): bool => $isFree($references[$key][$name]));
+            $key = array_find_key($cycle, static fn (string $name, string $key): bool => $isIgnored($remaining[$key], $name, $references[$key][$name]));
             if (null === $key) {
-                $key = array_find_key($cycle, fn (string $name, string $key): bool => $this->isOptional($remaining[$key], $name));
+                $emptiable = array_filter($cycle, static fn (string $name, string $key): bool => $isEmptiable($remaining[$key], $name), ARRAY_FILTER_USE_BOTH);
+                $key = array_find_key($emptiable, fn (string $name, string $key): bool => $this->isAudited($remaining[$key], $name)) ?? array_key_first($emptiable);
                 if (null !== $key) {
                     $emptied[$key][$cycle[$key]] = $references[$key][$cycle[$key]];
                 }
@@ -161,6 +177,11 @@ final readonly class OperationSorter
     private function isOptional(RevertOperation $operation, string $name): bool
     {
         return true === $this->field($operation, $name)?->nullable;
+    }
+
+    private function isAudited(RevertOperation $operation, string $name): bool
+    {
+        return FieldKind::Association === $this->field($operation, $name)?->kind;
     }
 
     private function field(RevertOperation $operation, string $name): ?Field

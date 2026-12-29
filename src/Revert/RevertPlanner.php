@@ -173,7 +173,8 @@ final class RevertPlanner
                             return null;
                         }
 
-                        $state = $this->undoUpdate($object, $entry, $state);
+                        $isCreated = array_any($entries, static fn (Entry $other): bool => self::isCreation($other) && $other->id < $entry->id);
+                        $state = $this->undoUpdate($object, $entry, $state, $isCreated);
                         if (null !== $softDeleteField && \array_key_exists($softDeleteField, $entry->getDiffs())) {
                             // back in the trash, or out of it, unless the date it was given is a conflict
                             $state = new ObjectState($state->values, null !== ($state->values[$softDeleteField] ?? null));
@@ -354,7 +355,7 @@ final class RevertPlanner
             }
 
             $created = $entry->isDeepDiff((string) $name) ? JsonDiff::apply($change, null) : $this->value($object, (string) $name, $change['new'] ?? null);
-            if (!ValueComparator::same($state->values[$name] ?? null, $created, $field)) {
+            if (!$this->isSame($object, $field, (string) $name, $state->values[$name] ?? null, $created)) {
                 return true;
             }
         }
@@ -396,7 +397,10 @@ final class RevertPlanner
         };
     }
 
-    private function undoUpdate(Reference $object, Entry $entry, ObjectState $state): ObjectState
+    /**
+     * @param bool $isCreated whether the creation of the object is undone too: the values before the change are not written
+     */
+    private function undoUpdate(Reference $object, Entry $entry, ObjectState $state, bool $isCreated): ObjectState
     {
         $values = $state->values;
         foreach ($entry->getDiffs() as $name => $change) {
@@ -431,18 +435,17 @@ final class RevertPlanner
                 }
             } else {
                 $before = $this->value($object, $name, $change['old'] ?? null);
-                if ($this->isUnknownObject($object, $field, $name, $change['old'] ?? null, $before)) {
-                    continue;
-                }
-
-                if (null === $before && $field->hasDefault && $this->isDefaultValue($object, $field, $name, $entry)) {
-                    $this->report(ObstacleKind::UnreadableValue, $object, 'its audit entry does not tell the default value that the database gave it', $name);
+                if (!$isCreated && $this->isUnknown($object, $field, $name, $entry, $change['old'] ?? null, $before)) {
+                    // left as it is, not as another change of the action left it
+                    $initial = $this->initial[(string) $object]->values ?? [];
+                    unset($values[$name]);
+                    $values += array_intersect_key($initial, [$name => true]);
 
                     continue;
                 }
 
                 $after = $this->value($object, $name, $change['new'] ?? null);
-                $conflict = !ValueComparator::same($current, $after, $field) && !ValueComparator::same($current, $before, $field);
+                $conflict = !$this->isSame($object, $field, $name, $current, $after) && !$this->isSame($object, $field, $name, $current, $before);
                 if ($conflict && null !== $before && $this->isDateOfTheChange($object, $name, $after, $entry)) {
                     // the date of the last update, which the changes made since moved forward
                     continue;
@@ -463,6 +466,42 @@ final class RevertPlanner
     }
 
     /**
+     * Whether two values are the same, or two texts of the same instant.
+     */
+    private function isSame(Reference $object, Field $field, string $name, mixed $a, mixed $b): bool
+    {
+        if (ValueComparator::same($a, $b, $field)) {
+            return true;
+        }
+
+        if (!\is_string($a) || !\is_string($b)) {
+            return false;
+        }
+
+        $instant = $this->store->instant($object->class, $name, $a);
+
+        return $instant instanceof \DateTimeInterface && $instant === $this->store->instant($object->class, $name, $b);
+    }
+
+    /**
+     * Whether an entry does not tell the former value of a field, which is reported.
+     */
+    private function isUnknown(Reference $object, Field $field, string $name, Entry $entry, mixed $audited, mixed $before): bool
+    {
+        if ($this->isUnknownObject($object, $field, $name, $audited, $before)) {
+            return true;
+        }
+
+        if (null !== $before || !$field->hasDefault || !$this->isDefaultValue($object, $field, $name, $entry)) {
+            return false;
+        }
+
+        $this->report(ObstacleKind::UnreadableValue, $object, 'its audit entry does not tell the default value that the database gave it', $name);
+
+        return true;
+    }
+
+    /**
      * Whether the null that an entry holds for a former value may be the default value of the database: the application
      * created the object without this field, then changed it without reading it again.
      */
@@ -478,7 +517,8 @@ final class RevertPlanner
                 $isUntold = true;
             }
 
-            if (\array_key_exists($name, $entry->getDiffs())) {
+            // a snapshot was read in the database: what it leaves out was null
+            if ($entry->isSnapshot() || \array_key_exists($name, $entry->getDiffs())) {
                 $isUntold = false;
             }
         }

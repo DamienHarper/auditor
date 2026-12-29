@@ -352,6 +352,45 @@ final class RevertPlannerTest extends TestCase
         $this->assertTrue($this->plan([$this->update($points)])->isExecutable(), 'An entry tells it.');
     }
 
+    public function testAnUnknownDefaultValueIsLeftAsItIs(): void
+    {
+        $this->post(['points' => 9, 'title' => 'B']);
+        $this->entry('insert', []);
+        $first = $this->update(['points' => ['old' => null, 'new' => 7], 'title' => ['old' => 'A', 'new' => 'B']]);
+        $second = $this->update(['points' => ['old' => 7, 'new' => 9]]);
+
+        $this->assertSame([['update', 'Post#1', ['title' => 'A']]], $this->summary($this->plan([$first, $second], ConflictStrategy::Skip)));
+    }
+
+    public function testAnUnknownDefaultValueDoesNotPreventADeletion(): void
+    {
+        $this->post(['points' => 9]);
+        $creation = $this->entry('insert', []);
+
+        $plan = $this->plan([$creation, $this->update(['points' => ['old' => null, 'new' => 9]])]);
+
+        $this->assertSame([], $plan->obstacles);
+        $this->assertSame([['delete', 'Post#1', []]], $this->summary($plan));
+    }
+
+    /**
+     * It was read in the database, where the column was null.
+     */
+    public function testASnapshotTellsTheEmptyFields(): void
+    {
+        $this->post(['points' => 9]);
+        $this->entry('insert', [], ['snapshot' => true]);
+
+        $this->assertSame([['update', 'Post#1', ['points' => null]]], $this->summary($this->plan([$this->update(['points' => ['old' => null, 'new' => 9]])])));
+    }
+
+    public function testADateWrittenInAnotherFormatIsNotAConflict(): void
+    {
+        $this->post(['date' => '2026-02-01 00:00:00']);
+        $this->assertSame([], $this->plan([$this->update(['date' => ['old' => '2026-01-01 00:00:00.000', 'new' => '2026-02-01 00:00:00.000']])])->obstacles);
+        $this->assertSame([ObstacleKind::Conflict], $this->kinds($this->plan([$this->update(['date' => ['old' => null, 'new' => '2026-02-01 00:00:01.000']])])->obstacles));
+    }
+
     public function testAChangeOfTypeInADocumentIsReverted(): void
     {
         $this->post(['meta' => ['code' => 5]]);

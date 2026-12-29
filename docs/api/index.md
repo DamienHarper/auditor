@@ -664,7 +664,7 @@ final readonly class Obstacle
 final readonly class OperationSorter           // for the providers
 {
     public function __construct(RevertStoreInterface $store);
-    public function deletions(array $deletions): array; // [deletions in order, updates to write before them]
+    public function deletions(array $deletions, ?\Closure $isWritable = null, ?\Closure $isFree = null): array; // [deletions in order, updates to write before them]
     public function creations(array $creations): array; // [creations in order, updates to write after them]
 }
 

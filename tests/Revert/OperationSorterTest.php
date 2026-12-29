@@ -72,6 +72,27 @@ final class OperationSorterTest extends TestCase
         $this->assertSame([['Post#1', 'Post#2'], []], $this->deletions(['Post#2' => ['author' => 'Author#1'], 'Post#1' => ['author' => 'Post#2']]));
     }
 
+    public function testAReferenceThatCannotBeEmptied(): void
+    {
+        $operations = $this->operations(OperationKind::Delete, ['Tag#1' => ['author' => 'Tag#2'], 'Tag#2' => ['author' => 'Tag#1']]);
+        $sorter = new OperationSorter(new InMemoryRevertStore());
+        $isFirst = static fn (Reference $object): bool => '1' === $object->id;
+
+        $this->assertSame('Tag#1', (string) $sorter->deletions($operations)[1][0]->object);
+        $this->assertSame('Tag#2', (string) $sorter->deletions($operations, static fn (Reference $object): bool => !$isFirst($object))[1][0]->object);
+
+        // the database empties it by itself
+        [$deletions, $updates] = $sorter->deletions($operations, null, $isFirst);
+        $this->assertSame(['Tag#2', 'Tag#1'], array_map(static fn (RevertOperation $operation): string => (string) $operation->object, $deletions));
+        $this->assertSame([], $updates);
+    }
+
+    public function testAMaskedReferenceIsNotShown(): void
+    {
+        $this->assertSame([['Tag#2', ['author' => null], ['author' => 'Tag#1']]], $this->deletions(['Tag#1' => ['secret' => 'Tag#2'], 'Tag#2' => ['author' => 'Tag#1']])[1]);
+        $this->assertSame([['Tag#1', ['secret' => null], ['secret' => '***']]], $this->deletions(['Tag#1' => ['secret' => 'Tag#2'], 'Tag#2' => ['owner' => 'Tag#1']])[1]);
+    }
+
     public function testAReferenceToASoftDeletedObjectIsKept(): void
     {
         $this->assertSame([['Post#1', 'Tag#1'], [['Post#1', ['author' => null], ['author' => 'Tag#1']]]], $this->deletions([
