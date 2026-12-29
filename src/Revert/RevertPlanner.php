@@ -174,8 +174,12 @@ final class RevertPlanner
                         }
 
                         $isCreated = array_any($entries, static fn (Entry $other): bool => self::isCreation($other) && $other->id < $entry->id);
-                        // in the trash, it stays there
-                        $state = $this->undoUpdate($object, $entry, $state, $isCreated && !$state->trashed);
+                        if ($isCreated && $state->trashed) {
+                            // deleted since: there is nothing left to put back
+                            break;
+                        }
+
+                        $state = $this->undoUpdate($object, $entry, $state, $isCreated);
                         if (null !== $softDeleteField && \array_key_exists($softDeleteField, $entry->getDiffs())) {
                             // back in the trash, or out of it, unless the date it was given is a conflict
                             $state = new ObjectState($state->values, null !== ($state->values[$softDeleteField] ?? null));

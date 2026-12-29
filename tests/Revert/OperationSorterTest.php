@@ -58,7 +58,7 @@ final class OperationSorterTest extends TestCase
     public function testNoReferenceMayBeEmpty(): void
     {
         [$deletions, , $locked] = new OperationSorter(new InMemoryRevertStore())->deletions($this->operations(OperationKind::Delete, ['Tag#1' => ['owner' => 'Tag#2'], 'Tag#2' => ['owner' => 'Tag#1']]));
-        $this->assertSame([[$deletions[1], 'owner']], $locked);
+        $this->assertSame([[[$deletions[1], 'owner'], [$deletions[0], 'owner']]], $locked);
         $this->assertSame([['Tag#2', 'Tag#1'], []], $this->deletions(['Tag#1' => ['owner' => 'Tag#2'], 'Tag#2' => ['owner' => 'Tag#1']]));
     }
 
@@ -81,7 +81,9 @@ final class OperationSorterTest extends TestCase
         $isFirst = static fn (Reference $object): bool => '1' === $object->id;
 
         $this->assertSame('Tag#1', (string) $sorter->deletions($operations)[1][0]->object);
-        $this->assertSame('Tag#2', (string) $sorter->deletions($operations, static fn (Reference $object): bool => !$isFirst($object))[1][0]->object);
+        $this->assertSame('Tag#2', (string) $sorter->deletions($operations, static fn (Reference $object): ?int => $isFirst($object) ? null : 1)[1][0]->object);
+
+        $this->assertSame('Tag#2', (string) $sorter->deletions($operations, static fn (Reference $object): int => $isFirst($object) ? 1 : 0)[1][0]->object);
 
         // the database empties it by itself
         [$deletions, $updates] = $sorter->deletions($operations, null, $isFirst);
