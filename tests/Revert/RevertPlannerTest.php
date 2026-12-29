@@ -77,6 +77,21 @@ final class RevertPlannerTest extends TestCase
         $this->assertSame('Author#7', (string) $plan->operations[0]->values['author']);
     }
 
+    public function testAReferenceThatTheEntryDoesNotIdentifyIsAnObstacle(): void
+    {
+        $this->post(['author' => new Reference('Author', '8')]);
+        $change = ['old' => ['id' => null, 'class' => 'Author', 'label' => 'Ann'], 'new' => ['id' => 8, 'class' => 'Author', 'label' => 'Bob']];
+        $plan = $this->plan([$this->update(['author' => $change])]);
+        $this->assertSame([ObstacleKind::UnreadableValue], $this->kinds($plan->obstacles));
+        $this->assertSame('author', $plan->obstacles[0]->field);
+        $this->assertTrue($plan->isEmpty());
+
+        $this->store->objects = [];
+        $plan = $this->plan([$this->entry('remove', ['author' => ['new' => null] + $change])], ConflictStrategy::Skip);
+        $this->assertSame([ObstacleKind::UnreadableValue], $this->kinds($plan->notices));
+        $this->assertSame([['create', 'Post#1', []]], $this->summary($plan));
+    }
+
     public function testAMissingReferenceIsAnObstacle(): void
     {
         $this->post(['title' => 'New', 'author' => null]);

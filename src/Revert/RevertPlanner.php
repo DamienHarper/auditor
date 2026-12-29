@@ -303,6 +303,10 @@ final class RevertPlanner
                 }
             } else {
                 $before = $this->value($object, $name, $change['old'] ?? null);
+                if ($this->isUnknownObject($object, $field, $name, $change['old'] ?? null, $before)) {
+                    continue;
+                }
+
                 $after = $this->value($object, $name, $change['new'] ?? null);
                 $conflict = !ValueComparator::same($current, $after, $field->numeric) && !ValueComparator::same($current, $before, $field->numeric);
                 if ($conflict && null !== $before && $this->isDateOfTheChange($object, $name, $after, $entry)) {
@@ -376,7 +380,10 @@ final class RevertPlanner
                     continue;
                 }
 
-                $values[$name] = $removal->isDeepDiff($name) ? JsonDiff::revert($change, null) : $this->value($object, $name, $change['old'] ?? null);
+                $value = $removal->isDeepDiff($name) ? JsonDiff::revert($change, null) : $this->value($object, $name, $change['old'] ?? null);
+                if (!$this->isUnknownObject($object, $field, $name, $change['old'] ?? null, $value)) {
+                    $values[$name] = $value;
+                }
             }
 
             return new ObjectState($values, null !== $softDeleteField && null !== ($values[$softDeleteField] ?? null));
@@ -594,6 +601,21 @@ final class RevertPlanner
             : $this->report(ObstacleKind::UnreadableValue, $object, 'its value is not in the audit entries', $name);
 
         return null;
+    }
+
+    /**
+     * Whether an association held an object that its entry does not identify, which is reported: the providers may write
+     * the entry once the object is deleted.
+     */
+    private function isUnknownObject(Reference $object, Field $field, string $name, mixed $audited, mixed $value): bool
+    {
+        if (FieldKind::Association !== $field->kind || null === $audited || null !== $value) {
+            return false;
+        }
+
+        $this->report(ObstacleKind::UnreadableValue, $object, 'its audit entry does not tell which object it referred to', $name);
+
+        return true;
     }
 
     private static function isReadable(Field $field): bool

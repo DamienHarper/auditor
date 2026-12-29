@@ -107,7 +107,8 @@ the time of the action. The revert leaves it as it is, or lets the ORM write it.
 
 What is left out is in `$plan->notices`, and so are the ignored fields of an object created again: their values are not
 in the audit entries, they come back empty. A notice of kind `UnknownState` also tells the nullable JSON fields that come
-back `null` when they may have held an empty document: their audit entries write both the same way.
+back `null` when they may have held an empty document: their audit entries write both the same way. An empty object or
+list **inside** a JSON document that the action filled goes with its key, for the same reason.
 
 > [!TIP]
 > To create a deleted object again, the reverter reads the values in the `remove` entry when it holds them (the
