@@ -27,7 +27,7 @@ final class JsonDiff
      */
     public static function revert(array $diff, ?array $value, bool &$conflict = false): array
     {
-        return self::patch($diff, $value ?? [], 'new', 'old', $conflict);
+        return self::patch($diff, $value ?? [], 'new', 'old', $conflict, true);
     }
 
     /**
@@ -41,7 +41,7 @@ final class JsonDiff
      */
     public static function apply(array $diff, ?array $value, bool &$conflict = false): array
     {
-        return self::patch($diff, $value ?? [], 'old', 'new', $conflict);
+        return self::patch($diff, $value ?? [], 'old', 'new', $conflict, false);
     }
 
     /**
@@ -58,11 +58,13 @@ final class JsonDiff
     /**
      * @param array<array-key, mixed> $diff
      * @param array<array-key, mixed> $value
+     * @param bool                    $closeGaps whether a list stays a list when an item was added after the ones removed
      *
      * @return array<array-key, mixed>
      */
-    private static function patch(array $diff, array $value, string $from, string $to, bool &$conflict): array
+    private static function patch(array $diff, array $value, string $from, string $to, bool &$conflict, bool $closeGaps): array
     {
+        $isList = [] !== $value && array_is_list($value);
         foreach ($diff as $key => $node) {
             $exists = \array_key_exists($key, $value);
             if (!\is_array($node)) {
@@ -107,7 +109,7 @@ final class JsonDiff
                 $child = [];
             }
 
-            $child = self::patch($node, $child, $from, $to, $conflict);
+            $child = self::patch($node, $child, $from, $to, $conflict, $closeGaps);
             if ([] === $child && self::hasOnly($node, $from)) {
                 unset($value[$key]);
             } else {
@@ -118,6 +120,13 @@ final class JsonDiff
         // a list whose items come back is in order again
         if (array_all(array_keys($value), static fn (int|string $key): bool => \is_int($key))) {
             ksort($value);
+        }
+
+        // the items added since moved into the place of the ones removed: a gap would make an object of the list
+        if ($closeGaps && $isList && !array_is_list($value) && !isset($diff[array_key_last($value)])) {
+            $conflict = true;
+
+            return array_values($value);
         }
 
         return $value;

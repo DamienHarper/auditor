@@ -23,12 +23,15 @@ interface ReverterInterface
      * blame context: the entries of the reverted transactions stay as they are.
      *
      * @param list<string>|string $transactionIds
+     * @param null|string         $fingerprint    RevertPlan::fingerprint() of the plan that was confirmed: another one is
+     *                                            refused
      *
      * @return RevertPlan what was done; nothing when isEmpty()
      *
-     * @throws RevertException when an obstacle prevents it: nothing is written
+     * @throws RevertException when an obstacle prevents it, or when the plan is not the confirmed one any more: nothing is
+     *                         written
      */
-    public function revert(array|string $transactionIds, ConflictStrategy $strategy = ConflictStrategy::Refuse): RevertPlan;
+    public function revert(array|string $transactionIds, ConflictStrategy $strategy = ConflictStrategy::Refuse, ?string $fingerprint = null): RevertPlan;
 
     /**
      * The transactions written by the run of an AI agent (the "run" of its blame context), oldest first.

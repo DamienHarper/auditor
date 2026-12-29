@@ -7,6 +7,7 @@ namespace DH\Auditor\Tests\Revert;
 use DH\Auditor\Revert\JsonDiff;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Small;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -61,6 +62,29 @@ final class JsonDiffTest extends TestCase
     public function testAnItemPutBackInAListIsInItsPlace(): void
     {
         $this->assertSame(['x', 'y'], JsonDiff::revert([0 => ['old' => 'x']], [1 => 'y']));
+    }
+
+    /**
+     * @param array<array-key, mixed> $diff
+     * @param list<string>            $value
+     * @param list<string>            $expected
+     */
+    #[TestWith([[1 => ['new' => 'b']], ['a', 'b', 'c'], ['a', 'c'], true])]
+    #[TestWith([['tags' => [0 => ['new' => 'b']]], ['tags' => ['b', 'c']], ['tags' => ['c']], true])]
+    #[TestWith([[1 => ['new' => 'b']], ['a', 'b'], ['a'], false])]
+    // the action closed the gap of [0 => 'a', 2 => 'c']
+    #[TestWith([[1 => ['new' => 'c'], 2 => ['old' => 'c']], ['a', 'c'], [0 => 'a', 2 => 'c'], false])]
+    public function testAnItemAddedToAListSinceIsAConflictAndTheListStaysAList(array $diff, array $value, array $expected, bool $isConflict): void
+    {
+        $conflict = false;
+
+        $this->assertSame($expected, JsonDiff::revert($diff, $value, $conflict));
+        $this->assertSame($isConflict, $conflict);
+    }
+
+    public function testTheHistoryKeepsTheGapsOfAList(): void
+    {
+        $this->assertSame([0 => 'a', 2 => 'c'], JsonDiff::apply([1 => ['old' => 'b']], ['a', 'b', 'c']));
     }
 
     public function testTheOtherKeysAreLeftAsTheyAre(): void

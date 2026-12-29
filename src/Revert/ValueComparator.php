@@ -10,11 +10,16 @@ use DH\Auditor\Tests\Revert\ValueComparatorTest;
  * Compares a value read from an audit entry with a value read from the database, which may differ in type only: a JSON
  * document writes 60.0 as 60, a driver returns a boolean as 1, a decimal comes back with trailing zeros.
  *
+ * Two texts are the same when they are identical ("1.1" and "1.10" are two versions), unless they are numbers.
+ *
  * @see ValueComparatorTest
  */
 final class ValueComparator
 {
-    public static function same(mixed $a, mixed $b): bool
+    /**
+     * @param bool $numeric whether the values are those of a numeric field, whose texts are numbers
+     */
+    public static function same(mixed $a, mixed $b, bool $numeric = false): bool
     {
         if ($a instanceof Reference || $b instanceof Reference) {
             // the class may differ: a parent class, or a subclass
@@ -30,6 +35,10 @@ final class ValueComparator
         }
 
         if (null === $a || null === $b || !\is_scalar($a) || !\is_scalar($b)) {
+            return $a === $b;
+        }
+
+        if (\is_string($a) && \is_string($b) && !$numeric) {
             return $a === $b;
         }
 

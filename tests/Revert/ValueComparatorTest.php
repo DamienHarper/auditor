@@ -8,6 +8,7 @@ use DH\Auditor\Revert\Reference;
 use DH\Auditor\Revert\ValueComparator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Small;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -36,9 +37,11 @@ final class ValueComparatorTest extends TestCase
 
         yield 'an integer of a driver' => ['42', 42, true];
 
-        yield 'trailing zeros' => ['1.50', '1.5', true];
+        yield 'a decimal of a driver' => ['1.50', 1.5, true];
 
-        yield 'a decimal without decimals' => ['60.00', '60', true];
+        yield 'two texts' => ['1.10', '1.1', false];
+
+        yield 'a document that holds two texts' => [['version' => '1.10'], ['version' => '1.1'], false];
 
         yield 'an integer keeps its zeros' => ['100', '1', false];
 
@@ -65,5 +68,14 @@ final class ValueComparatorTest extends TestCase
         yield 'another reference' => [new Reference('Post', '1'), new Reference('Post', '2'), false];
 
         yield 'a reference and nothing' => [new Reference('Post', '1'), null, false];
+    }
+
+    #[TestWith(['1.50', '1.5', true])]
+    #[TestWith(['60.00', '60', true])]
+    #[TestWith(['100', '1', false])]
+    #[TestWith(['1.51', '1.5', false])]
+    public function testTheTextsOfANumericFieldAreNumbers(string $a, string $b, bool $expected): void
+    {
+        $this->assertSame($expected, ValueComparator::same($a, $b, true));
     }
 }

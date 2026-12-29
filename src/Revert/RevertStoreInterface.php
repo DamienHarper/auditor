@@ -33,6 +33,11 @@ interface RevertStoreInterface
     public function instant(string $class, string $field, mixed $value): ?\DateTimeInterface;
 
     /**
+     * The field that holds the date of the soft deletion; null when the objects of the class are really deleted.
+     */
+    public function softDeleteField(string $class): ?string;
+
+    /**
      * Whether two objects are linked by a many-to-many relation; null when the class has no such relation (any more).
      */
     public function isLinked(Reference $object, string $field, Reference $target): ?bool;

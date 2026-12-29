@@ -9,5 +9,8 @@ namespace DH\Auditor\Revert;
  */
 final readonly class Field
 {
-    public function __construct(public FieldKind $kind, public bool $nullable = true) {}
+    /**
+     * @param bool $numeric whether its texts are numbers, for which "1.5" and "1.50" are the same value
+     */
+    public function __construct(public FieldKind $kind, public bool $nullable = true, public bool $numeric = false) {}
 }

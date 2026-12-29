@@ -27,6 +27,9 @@ final class RevertPlanner
     /** @var array<string, ?ObjectState> states once reverted, by object */
     private array $states = [];
 
+    /** @var array<string, ?ObjectState> current states, by object */
+    private array $initial = [];
+
     /** @var list<Obstacle> */
     private array $obstacles = [];
 
@@ -44,24 +47,24 @@ final class RevertPlanner
     public function plan(iterable $entries, array $transactionIds, ConflictStrategy $strategy = ConflictStrategy::Refuse): RevertPlan
     {
         $this->states = [];
+        $this->initial = [];
         $this->obstacles = [];
         $this->notices = [];
         $this->strategy = $strategy;
-        $initial = [];
         $links = [];
         $labels = [];
         $objects = [];
         foreach ($this->byObject($entries) as $key => [$object, $objectEntries]) {
             $objects[$key] = $object;
             $labels[$key] = $this->label($objectEntries[0], $object);
-            $initial[$key] = $this->store->load($object);
+            $this->initial[$key] = $this->store->load($object);
             $links[$key] = [];
-            $this->states[$key] = $this->walk($object, $objectEntries, $initial[$key], $links[$key]);
+            $this->states[$key] = $this->walk($object, $objectEntries, $this->initial[$key], $links[$key]);
         }
 
         $operations = [];
         foreach ($objects as $key => $object) {
-            $operation = $this->operation($object, $labels[$key], $initial[$key]);
+            $operation = $this->operation($object, $labels[$key], $this->initial[$key]);
             if ($operation instanceof RevertOperation) {
                 $operations[] = $operation;
             }
@@ -114,60 +117,113 @@ final class RevertPlanner
     private function walk(Reference $object, array $entries, ?ObjectState $state, array &$links): ?ObjectState
     {
         $reverted = array_map(static fn (Entry $entry): ?int => $entry->id, $entries);
+        $softDeleteField = $this->store->softDeleteField($object->class);
+        $transactions = [];
         foreach ($entries as $entry) {
-            if ($entry->schemaVersion < 2) {
-                $this->report(ObstacleKind::Unsupported, $object, 'its audit entry has the format of an older version');
+            $transactions[(string) $entry->transactionId][] = $entry;
+        }
 
-                continue;
-            }
+        foreach ($transactions as $transaction) {
+            $isTrashed = !$state instanceof ObjectState || $state->trashed;
+            foreach (self::inOrder($transaction, $isTrashed, $softDeleteField) as $entry) {
+                if ($entry->schemaVersion < 2) {
+                    $this->report(ObstacleKind::Unsupported, $object, 'its audit entry has the format of an older version');
 
-            switch (TransactionType::tryFrom($entry->type)) {
-                case TransactionType::Insert:
-                    if (!$entry->isSnapshot() && $state instanceof ObjectState && !$state->trashed) {
-                        if ($this->isChangedSince($object, $entry, $state, $reverted)) {
-                            $this->report(ObstacleKind::Conflict, $object, 'it was changed since its creation');
-                            if (ConflictStrategy::Skip === $this->strategy) {
-                                return $state;
+                    continue;
+                }
+
+                switch (TransactionType::tryFrom($entry->type)) {
+                    case TransactionType::Insert:
+                        if (!$entry->isSnapshot() && $state instanceof ObjectState && !$state->trashed) {
+                            if ($this->isChangedSince($object, $entry, $state, $reverted)) {
+                                $this->report(ObstacleKind::Conflict, $object, 'it was changed since its creation');
+                                if (ConflictStrategy::Skip === $this->strategy) {
+                                    return $state;
+                                }
                             }
+
+                            $state = null;
                         }
 
-                        $state = null;
-                    }
+                        break;
 
-                    break;
+                    case TransactionType::Update:
+                        if (!$state instanceof ObjectState) {
+                            $this->report(ObstacleKind::ObjectMissing, $object, 'it does not exist any more');
 
-                case TransactionType::Update:
-                    if (!$state instanceof ObjectState) {
-                        $this->report(ObstacleKind::ObjectMissing, $object, 'it does not exist any more');
+                            return null;
+                        }
 
-                        return null;
-                    }
+                        $state = $this->undoUpdate($object, $entry, $state);
+                        if (null !== $softDeleteField && self::isRestoration($entry, $softDeleteField)) {
+                            // back in the trash, unless the date it was given is a conflict
+                            $state = new ObjectState($state->values, null !== ($state->values[$softDeleteField] ?? null));
+                        }
 
-                    $state = $this->undoUpdate($object, $entry, $state);
+                        break;
 
-                    break;
+                    case TransactionType::Remove:
+                        if (!$state instanceof ObjectState) {
+                            $state = $this->stateBeforeRemoval($object, $entry, $softDeleteField, $reverted);
+                        } elseif ($state->trashed) {
+                            $state = new ObjectState(null === $softDeleteField ? $state->values : [...$state->values, $softDeleteField => null]);
+                        }
 
-                case TransactionType::Remove:
-                    if (!$state instanceof ObjectState) {
-                        $state = $this->stateBeforeRemoval($object, $entry);
-                    } elseif ($state->trashed) {
-                        $state = new ObjectState($state->values);
-                    }
+                        break;
 
-                    break;
+                    case TransactionType::Associate:
+                    case TransactionType::Dissociate:
+                        $this->undoLink($object, $entry, $links);
 
-                case TransactionType::Associate:
-                case TransactionType::Dissociate:
-                    $this->undoLink($object, $entry, $links);
+                        break;
 
-                    break;
-
-                default:
-                    $this->report(ObstacleKind::Unsupported, $object, \sprintf('the operation "%s" is unknown', $entry->type));
+                    default:
+                        $this->report(ObstacleKind::Unsupported, $object, \sprintf('the operation "%s" is unknown', $entry->type));
+                }
             }
         }
 
         return $state;
+    }
+
+    /**
+     * The entries of a transaction on an object, most recent first. The providers write the updates before the removals,
+     * whatever their order: soft deletions and restorations are put back in turn, from the state they lead to.
+     *
+     * @param non-empty-list<Entry> $entries
+     *
+     * @return list<Entry>
+     */
+    private static function inOrder(array $entries, bool $isTrashed, ?string $softDeleteField): array
+    {
+        $removals = array_values(array_filter($entries, static fn (Entry $entry): bool => TransactionType::Remove->value === $entry->type));
+        if (null === $softDeleteField || [] === $removals || !array_any($entries, static fn (Entry $entry): bool => self::isRestoration($entry, $softDeleteField))) {
+            return $entries;
+        }
+
+        $ordered = [];
+        foreach ($entries as $entry) {
+            if (TransactionType::Remove->value === $entry->type) {
+                continue;
+            }
+
+            if ($isTrashed && [] !== $removals) {
+                $ordered[] = array_shift($removals);
+                $isTrashed = false;
+            }
+
+            $ordered[] = $entry;
+            $isTrashed = $isTrashed || self::isRestoration($entry, $softDeleteField);
+        }
+
+        return [...$ordered, ...$removals];
+    }
+
+    private static function isRestoration(Entry $entry, string $softDeleteField): bool
+    {
+        $change = TransactionType::Update->value === $entry->type ? $entry->getDiffs()[$softDeleteField] ?? null : null;
+
+        return \is_array($change) && null !== ($change['old'] ?? null) && null === ($change['new'] ?? null);
     }
 
     /**
@@ -186,7 +242,7 @@ final class RevertPlanner
             }
 
             $created = $entry->isDeepDiff((string) $name) ? JsonDiff::apply($change, null) : $this->value($object, (string) $name, $change['new'] ?? null);
-            if (!ValueComparator::same($state->values[$name] ?? null, $created)) {
+            if (!ValueComparator::same($state->values[$name] ?? null, $created, $field->numeric)) {
                 return true;
             }
         }
@@ -203,14 +259,29 @@ final class RevertPlanner
             }
 
             if (TransactionType::Update->value === $other->type && array_any(
-                array_keys(array_diff_key($other->getDiffs(), $created)),
-                fn (int|string $name): bool => null !== ($state->values[$name] ?? null) && FieldKind::Automatic !== $this->store->field($object->class, (string) $name)?->kind,
+                array_keys($other->getDiffs()),
+                fn (int|string $name): bool => $this->isFieldChangedSince($this->store->field($object->class, (string) $name), \array_key_exists($name, $created), $state->values[$name] ?? null),
             )) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /**
+     * Whether a field that an entry changed after the creation of its object is not as it was created.
+     *
+     * @param bool $isCompared whether the entry of the creation holds its value, compared with the current one
+     */
+    private function isFieldChangedSince(?Field $field, bool $isCompared, mixed $value): bool
+    {
+        return match (true) {
+            !$field instanceof Field, FieldKind::Automatic === $field->kind => false,
+            // its values are not in the entries: it was changed, no matter to what
+            !self::isReadable($field) => true,
+            default => !$isCompared && null !== $value,
+        };
     }
 
     private function undoUpdate(Reference $object, Entry $entry, ObjectState $state): ObjectState
@@ -227,14 +298,13 @@ final class RevertPlanner
             if ($entry->isDeepDiff($name)) {
                 $conflict = null !== $current && !\is_array($current);
                 $before = JsonDiff::revert($change, \is_array($current) ? $current : null, $conflict);
-                // nothing before: the column was empty
                 if ([] === $before && $field->nullable && JsonDiff::hasOnly($change, 'new')) {
-                    $before = null;
+                    $before = $this->emptyDocument($object, $entry, $name);
                 }
             } else {
                 $before = $this->value($object, $name, $change['old'] ?? null);
                 $after = $this->value($object, $name, $change['new'] ?? null);
-                $conflict = !ValueComparator::same($current, $after) && !ValueComparator::same($current, $before);
+                $conflict = !ValueComparator::same($current, $after, $field->numeric) && !ValueComparator::same($current, $before, $field->numeric);
                 if ($conflict && null !== $before && $this->isDateOfTheChange($object, $name, $after, $entry)) {
                     // the date of the last update, which the changes made since moved forward
                     continue;
@@ -255,10 +325,40 @@ final class RevertPlanner
     }
 
     /**
+     * What a nullable JSON column held before its first keys: null, or an empty document. The change is written the same
+     * way, only the entry of the creation tells one from the other.
+     *
+     * @return null|array{}
+     */
+    private function emptyDocument(Reference $object, Entry $change, string $name): ?array
+    {
+        $last = null;
+        foreach ($this->store->history($object) as $entry) {
+            if ($entry->id >= $change->id) {
+                break;
+            }
+
+            if (TransactionType::Insert->value === $entry->type || TransactionType::Update->value === $entry->type && \array_key_exists($name, $entry->getDiffs())) {
+                $last = $entry;
+            }
+        }
+
+        if ($last instanceof Entry && TransactionType::Insert->value === $last->type) {
+            return $last->isDeepDiff($name) && [] === ($last->getDiffs()[$name] ?? null) ? [] : null;
+        }
+
+        $this->notices[] = new Obstacle(ObstacleKind::UnknownState, $object, \sprintf('%s (%s): it was empty, its audit entries do not tell whether it was null or an empty document: it becomes null.', $object, $name), $name);
+
+        return null;
+    }
+
+    /**
      * The state of an object before its removal: the one its entry recorded (full_snapshot_on_remove), or else the one
      * its previous entries lead to.
+     *
+     * @param list<null|int> $reverted ids of the entries of the object that are reverted
      */
-    private function stateBeforeRemoval(Reference $object, Entry $removal): ?ObjectState
+    private function stateBeforeRemoval(Reference $object, Entry $removal, ?string $softDeleteField, array $reverted): ?ObjectState
     {
         $values = [];
         if ([] !== $removal->getDiffs()) {
@@ -279,10 +379,12 @@ final class RevertPlanner
                 $values[$name] = $removal->isDeepDiff($name) ? JsonDiff::revert($change, null) : $this->value($object, $name, $change['old'] ?? null);
             }
 
-            return new ObjectState($values);
+            return new ObjectState($values, null !== $softDeleteField && null !== ($values[$softDeleteField] ?? null));
         }
 
         $isKnown = false;
+        $softDeletions = [];
+        $restorations = 0;
         $names = [];
         foreach ($this->store->history($object) as $entry) {
             if ($entry->id >= $removal->id) {
@@ -290,12 +392,20 @@ final class RevertPlanner
             }
 
             $type = TransactionType::tryFrom($entry->type);
+            if (TransactionType::Remove === $type) {
+                $softDeletions[] = $entry->id;
+            } elseif (null !== $softDeleteField && self::isRestoration($entry, $softDeleteField)) {
+                ++$restorations;
+            }
+
             if ($entry->schemaVersion < 2 || !\in_array($type, [TransactionType::Insert, TransactionType::Update], true)) {
                 continue;
             }
 
             if (TransactionType::Insert === $type) {
                 $isKnown = true;
+                $softDeletions = [];
+                $restorations = 0;
                 $values = [];
                 $names = [];
             }
@@ -325,7 +435,18 @@ final class RevertPlanner
             $this->readableField($object, (string) $name);
         }
 
-        return new ObjectState($values);
+        if (null === $softDeleteField || \count($softDeletions) <= $restorations) {
+            return new ObjectState($values);
+        }
+
+        // already soft deleted: the entry of a removal does not hold its date, unless it is reverted too
+        if (!\in_array($softDeletions[\count($softDeletions) - 1], $reverted, true)) {
+            $this->report(ObstacleKind::UnknownState, $object, 'it was already soft deleted, its audit entries do not tell when (see the full_snapshot_on_remove option)');
+
+            return null;
+        }
+
+        return new ObjectState($values, true);
     }
 
     /**
@@ -383,7 +504,7 @@ final class RevertPlanner
         if ($initial instanceof ObjectState) {
             $values = array_filter(
                 $values,
-                static fn (mixed $value, string $name): bool => !ValueComparator::same($value, $initial->values[$name] ?? null),
+                fn (mixed $value, string $name): bool => !ValueComparator::same($value, $initial->values[$name] ?? null, true === $this->store->field($object->class, $name)?->numeric),
                 ARRAY_FILTER_USE_BOTH,
             );
             $previous = array_intersect_key($initial->values, $values);
@@ -396,9 +517,16 @@ final class RevertPlanner
             }
         }
 
+        $isRestored = $initial instanceof ObjectState && $initial->trashed && !$state->trashed;
+        if ($isRestored) {
+            // its date of deletion goes with the restoration
+            $softDeleteField = (string) $this->store->softDeleteField($object->class);
+            unset($values[$softDeleteField], $previous[$softDeleteField]);
+        }
+
         return match (true) {
             !$initial instanceof ObjectState => new RevertOperation(OperationKind::Create, $object, $label, $values),
-            $initial->trashed && !$state->trashed => new RevertOperation(OperationKind::Restore, $object, $label, $values, $previous),
+            $isRestored => new RevertOperation(OperationKind::Restore, $object, $label, $values, $previous),
             [] !== $values => new RevertOperation(OperationKind::Update, $object, $label, $values, $previous),
             default => null,
         };
@@ -432,16 +560,17 @@ final class RevertPlanner
     }
 
     /**
-     * Whether an object exists once the action is reverted.
+     * Whether an object exists once the action is reverted. One that is in the trash already does not, one that the
+     * revert puts back there was in the trash when what refers to it was written.
      */
     private function exists(Reference $object): bool
     {
         $key = (string) $object;
         if (!\array_key_exists($key, $this->states)) {
-            $this->states[$key] = $this->store->load($object);
+            $this->states[$key] = $this->initial[$key] = $this->store->load($object);
         }
 
-        return $this->states[$key] instanceof ObjectState && !$this->states[$key]->trashed;
+        return $this->states[$key] instanceof ObjectState && !($this->states[$key]->trashed && true === $this->initial[$key]?->trashed);
     }
 
     /**

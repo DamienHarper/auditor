@@ -108,6 +108,68 @@ final class RevertPlannerTest extends TestCase
         $this->assertSame([['update', 'Post#1', ['meta' => null, 'options' => []]]], $this->summary($plan));
     }
 
+    /**
+     * @param array<string, mixed> $created
+     * @param list<string>         $deepDiffs
+     * @param null|array{}         $before
+     */
+    #[TestWith([['title' => ['old' => null, 'new' => 'A']], [], null])]
+    #[TestWith([['meta' => []], ['meta'], []])]
+    #[TestWith([['meta' => ['old' => null, 'new' => null]], [], null])]
+    public function testTheCreationTellsAnEmptyDocumentFromNull(array $created, array $deepDiffs, ?array $before): void
+    {
+        $this->post(['meta' => ['size' => 'L']]);
+        $this->entry('insert', $created, ['deep_diffs' => $deepDiffs]);
+        $this->update(['title' => ['old' => 'A', 'new' => 'B']]);
+        $change = $this->update(['meta' => ['size' => ['new' => 'L']]], ['meta']);
+        $this->update(['meta' => ['size' => ['old' => 'L']]], ['meta']);
+        $plan = $this->plan([$change]);
+
+        $this->assertSame([['update', 'Post#1', ['meta' => $before]]], $this->summary($plan));
+        $this->assertSame([], $plan->notices);
+    }
+
+    public function testAnEmptyDocumentThatNoEntryTellsIsNoticed(): void
+    {
+        $this->post(['meta' => ['size' => 'L']]);
+        $this->entry('insert', ['meta' => ['a' => ['new' => 1]]], ['deep_diffs' => ['meta']]);
+        $this->update(['meta' => ['a' => ['old' => 1]]], ['meta']);
+        $plan = $this->plan([$this->update(['meta' => ['size' => ['new' => 'L']]], ['meta'])]);
+
+        $this->assertTrue($plan->isExecutable());
+        $this->assertSame([['update', 'Post#1', ['meta' => null]]], $this->summary($plan));
+        $this->assertSame([ObstacleKind::UnknownState], $this->kinds($plan->notices));
+        $this->assertSame('meta', $plan->notices[0]->field);
+    }
+
+    public function testTheTextsOfANumericFieldAreNumbers(): void
+    {
+        $this->post(['price' => '1.50', 'title' => '1.10']);
+        $change = ['old' => '1.0', 'new' => '1.5'];
+        $this->assertTrue($this->plan([$this->update(['price' => $change])])->isExecutable());
+
+        $plan = $this->plan([$this->update(['title' => ['old' => '1.0', 'new' => '1.1']])]);
+        $this->assertSame([ObstacleKind::Conflict], $this->kinds($plan->obstacles), 'Two versions.');
+
+        $plan = $this->plan([$this->update(['price' => ['old' => '1.5', 'new' => '1.50'], 'title' => ['old' => '1.1', 'new' => '1.10']])]);
+        $this->assertSame([['update', 'Post#1', ['title' => '1.1']]], $this->summary($plan));
+
+        $insert = $this->entry('insert', ['price' => ['old' => null, 'new' => '1.5'], 'title' => ['old' => null, 'new' => '1.10']]);
+        $this->assertTrue($this->plan([$insert])->isExecutable());
+    }
+
+    public function testTheFingerprintTellsAPlanFromAnother(): void
+    {
+        $this->post(['title' => 'B']);
+        $entry = $this->update(['title' => ['old' => 'A', 'new' => 'B']]);
+        $fingerprint = $this->plan([$entry])->fingerprint();
+        $this->assertSame($fingerprint, $this->plan([$entry])->fingerprint());
+
+        $this->post(['title' => 'C']);
+        $this->assertNotSame($fingerprint, $this->plan([$entry], ConflictStrategy::Overwrite)->fingerprint());
+        $this->assertStringContainsString('has changed since it was confirmed', new RevertException(new RevertPlan(['tx']))->getMessage());
+    }
+
     public function testAJsonColumnReplacedByAScalarIsAConflict(): void
     {
         $this->post(['meta' => 'text']);
@@ -259,6 +321,22 @@ final class RevertPlannerTest extends TestCase
         $this->assertSame([['delete', 'Post#1', []]], $this->summary($this->plan([$insert])));
     }
 
+    /**
+     * Its value is not in the entries: nobody can tell that it is the one of the creation again.
+     */
+    #[TestWith(['secret', '***'])]
+    #[TestWith(['picture', 'resource'])]
+    public function testAFieldThatCannotBeReadChangedSinceTheCreationIsAConflict(string $field, string $value): void
+    {
+        $this->post(['title' => 'A']);
+        $insert = $this->entry('insert', ['title' => ['old' => null, 'new' => 'A'], $field => ['old' => null, 'new' => $value]]);
+        $this->assertTrue($this->plan([$insert])->isExecutable());
+
+        $update = $this->update([$field => ['old' => $value, 'new' => $value]]);
+        $this->assertSame([ObstacleKind::Conflict], $this->kinds($this->plan([$insert])->obstacles));
+        $this->assertTrue($this->plan([$insert, $update], ConflictStrategy::Skip)->isExecutable(), 'Unless the action changed it itself.');
+    }
+
     public function testASnapshotIsNoCreation(): void
     {
         $this->post(['title' => 'A']);
@@ -312,6 +390,81 @@ final class RevertPlannerTest extends TestCase
         $this->store->objects['Post#1'] = new ObjectState(['title' => 'A'], true);
 
         $this->assertSame([['restore', 'Post#1', []]], $this->summary($this->plan([$this->entry('remove', [])])));
+    }
+
+    /**
+     * Both transactions write the same types of entries, updates first: only the current state tells their order.
+     */
+    public function testAnObjectDeletedAndRestoredByTheSameTransactionIsNotDeleted(): void
+    {
+        $this->post(['title' => 'B', 'deleted' => null]);
+        $entries = [
+            $this->update(['deleted' => ['old' => '2026-01-01', 'new' => null], 'title' => ['old' => 'A', 'new' => 'B']]),
+            $this->entry('remove', []),
+        ];
+
+        $this->assertSame([['update', 'Post#1', ['title' => 'A']]], $this->summary($this->plan($entries)));
+    }
+
+    public function testAnObjectRestoredAndDeletedByTheSameTransactionIsDeletedAsBefore(): void
+    {
+        $this->store->objects['Post#1'] = new ObjectState(['title' => 'A', 'deleted' => '2026-01-02'], true);
+        $entries = [
+            $this->update(['deleted' => ['old' => '2025-01-01', 'new' => null]]),
+            $this->entry('remove', []),
+        ];
+
+        $this->assertSame([['update', 'Post#1', ['deleted' => '2025-01-01']]], $this->summary($this->plan($entries)));
+    }
+
+    public function testAnObjectDeletedTwiceByTheSameTransactionIsRestored(): void
+    {
+        $this->store->objects['Post#1'] = new ObjectState(['title' => 'C', 'deleted' => '2026-01-02'], true);
+        $entries = [
+            $this->update(['title' => ['old' => 'A', 'new' => 'B']]),
+            $this->update(['deleted' => ['old' => '2025-01-01', 'new' => null], 'title' => ['old' => 'B', 'new' => 'C']]),
+            $this->entry('remove', []),
+            $this->entry('remove', []),
+        ];
+
+        $this->assertSame([['restore', 'Post#1', ['title' => 'A']]], $this->summary($this->plan($entries)));
+    }
+
+    public function testARestorationIsUndoneWithTheLinksMadeWithIt(): void
+    {
+        $this->post(['title' => 'A', 'deleted' => null]);
+        $this->store->objects['Tag#5'] = new ObjectState([]);
+        $this->store->links = ['Post#1.tags.Tag#5'];
+        $plan = $this->plan([$this->update(['deleted' => ['old' => '2025-01-01', 'new' => null]]), $this->link('associate', 5)]);
+
+        $this->assertSame([['update', 'Post#1', ['deleted' => '2025-01-01']], ['unlink', 'Post#1', []]], $this->summary($plan));
+    }
+
+    /**
+     * Without snapshot, the entry of the first deletion does not hold its date.
+     */
+    public function testAnObjectDeletedForGoodOnceInTheTrashIsNotCreatedAgain(): void
+    {
+        $this->entry('insert', ['title' => ['old' => null, 'new' => 'A']]);
+        $this->entry('remove', []);
+        $restoration = $this->update(['deleted' => ['old' => '2025-01-01', 'new' => null]]);
+        $removal = $this->entry('remove', []);
+        $this->assertSame([['create', 'Post#1', ['title' => 'A', 'deleted' => null]]], $this->summary($this->plan([$removal])), 'It was restored in between.');
+
+        $this->store->entries = array_values(array_filter($this->store->entries, static fn (Entry $entry): bool => $entry !== $restoration));
+        $plan = $this->plan([$removal]);
+        $this->assertSame([ObstacleKind::UnknownState], $this->kinds($plan->obstacles));
+        $this->assertStringContainsString('already soft deleted', $plan->obstacles[0]->message);
+        $this->assertTrue($this->plan([$removal], ConflictStrategy::Skip)->isEmpty());
+
+        $this->assertSame([['create', 'Post#1', ['title' => 'A', 'deleted' => null]]], $this->summary($this->plan([$this->store->entries[1], $removal])), 'Both deletions are undone.');
+    }
+
+    public function testTheSnapshotOfAnObjectInTheTrashTellsItsDate(): void
+    {
+        $removal = $this->entry('remove', ['title' => ['old' => 'A', 'new' => null], 'deleted' => ['old' => '2025-01-01', 'new' => null]]);
+
+        $this->assertSame([['create', 'Post#1', ['deleted' => '2025-01-01', 'title' => 'A']]], $this->summary($this->plan([$removal])));
     }
 
     public function testAnObjectThatExistsAgainIsLeftAsItIs(): void

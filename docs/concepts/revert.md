@@ -56,13 +56,17 @@ foreach ($plan->obstacles as $obstacle) {
 }
 
 if ($plan->isExecutable()) {
-    $reverter->revert($entry->transactionId);
+    $reverter->revert($entry->transactionId, fingerprint: $plan->fingerprint());
 }
 ```
 
 `revert()` computes the plan again, with the rows locked, and throws a `RevertException` (whose `$plan` tells why) when
 an obstacle appeared: nothing is written. A plan without operation (`isEmpty()`) means that everything is already as it
 was before the action.
+
+Time passes between the plan that a user reads and their confirmation. With the `fingerprint()` of the plan they saw,
+`revert()` writes that plan or nothing: it throws the same exception, with the new plan, when it differs. Without it, a
+strategy such as `Overwrite` applies to the changes made in between too.
 
 ## ⚔️ Conflicts
 
@@ -75,7 +79,9 @@ lose that change: it is a **conflict**, and the strategy decides.
 | `Skip` | What cannot be put back is left as it is, the rest of the action is reverted |
 | `Overwrite` | The value from before the action is written over the change made since; the other obstacles still prevent the revert |
 
-Changes made since on **other** fields of the same object are not conflicts. An object that the action created and that
+Changes made since on **other** fields of the same object, or on other keys of the same JSON object, are not conflicts.
+An item added since to a JSON list from which the revert removes another one is a conflict: its place in the list
+changes. An object that the action created and that
 was changed since is one, whatever the field: deleting it would lose the change.
 
 The date of the last update of an object is no conflict either, since every change moves it: a field written by the ORM
@@ -91,7 +97,7 @@ the time of the action. The revert leaves it as it is, or lets the ORM write it.
 | `MaskedValue` | The entry holds a [masked](masking.md) value | left out |
 | `UnreadableValue` | The entry does not hold the value (a binary field) | left out |
 | `UnknownField` | The field or the relation does not exist any more | left out |
-| `UnknownState` | The entries do not tell the values of the deleted object | left out |
+| `UnknownState` | The entries do not tell the values of the deleted object, or when it was put in the trash before that | left out |
 | `ReferenceMissing` | An object that the value refers to does not exist any more | left out |
 | `NotAudited` | A link to an object that is not audited | left out |
 | `Unsupported` | An entry of an older format, a value that cannot be written | left out, unless found while writing |
@@ -100,7 +106,8 @@ the time of the action. The revert leaves it as it is, or lets the ORM write it.
 | `Rejected` | The database (a unique value taken since) or a listener refused the changes, found by `revert()` | prevents the revert |
 
 What is left out is in `$plan->notices`, and so are the ignored fields of an object created again: their values are not
-in the audit entries, they come back empty.
+in the audit entries, they come back empty. A notice of kind `UnknownState` also tells the nullable JSON fields that come
+back `null` when they may have held an empty document: their audit entries write both the same way.
 
 > [!TIP]
 > To create a deleted object again, the reverter reads the values in the `remove` entry when it holds them (the

@@ -40,6 +40,14 @@ final readonly class RevertPlan
     }
 
     /**
+     * Tells this plan from another one: what a user confirms is the plan they saw (ReverterInterface::revert()).
+     */
+    public function fingerprint(): string
+    {
+        return hash('sha256', serialize($this));
+    }
+
+    /**
      * The same plan with the obstacles and the notices the storage finds.
      *
      * @param list<Obstacle> $obstacles
