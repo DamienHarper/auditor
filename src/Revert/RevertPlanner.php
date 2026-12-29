@@ -501,6 +501,10 @@ final class RevertPlanner
      */
     private function report(ObstacleKind $kind, Reference $object, string $reason, ?string $field = null): void
     {
+        if (ObstacleKind::Conflict === $kind && ConflictStrategy::Overwrite === $this->strategy) {
+            $reason .= ', and this change is lost';
+        }
+
         $obstacle = new Obstacle($kind, $object, \sprintf('%s%s: %s.', $object, null === $field ? '' : ' ('.$field.')', $reason), $field);
         $isLifted = match ($this->strategy) {
             ConflictStrategy::Refuse => false,

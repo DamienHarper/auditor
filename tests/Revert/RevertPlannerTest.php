@@ -135,6 +135,7 @@ final class RevertPlannerTest extends TestCase
         $plan = $this->plan([$entry], ConflictStrategy::Overwrite);
         $this->assertTrue($plan->isExecutable());
         $this->assertSame([['update', 'Post#1', ['title' => 'Old', 'price' => 1]]], $this->summary($plan));
+        $this->assertStringEndsWith('(title): it was changed since, and this change is lost.', $plan->notices[0]->message);
     }
 
     /**
