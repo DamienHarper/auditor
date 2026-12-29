@@ -328,6 +328,19 @@ final class EntryHasherTest extends TestCase
         $this->assertFalse(EntryHasher::isHash(null));
     }
 
+    public function testAnAlteredEntryIsTold(): void
+    {
+        $row = self::row();
+        $chained = [...$row, 'id' => 7, 'previous_hash' => EntryHasher::GENESIS, 'hash' => EntryHasher::hash($row, EntryHasher::GENESIS)];
+
+        $this->assertFalse(EntryHasher::isAltered($chained));
+        $this->assertFalse(EntryHasher::isAltered($row), 'Written before the chain.');
+        $this->assertTrue(EntryHasher::isAltered([...$chained, 'object_id' => '404']));
+        $this->assertTrue(EntryHasher::isAltered([...$chained, 'diffs' => '{']));
+        $this->assertTrue(EntryHasher::isAltered([...$chained, 'previous_hash' => null]));
+        $this->assertTrue(EntryHasher::isAltered([...$chained, 'hash' => '']));
+    }
+
     public function testSortKeysKeepsListsInOrder(): void
     {
         $this->assertSame(['a' => [3, 1, 2], 'b' => ['x' => 1, 'y' => 2]], EntryHasher::sortKeys(['b' => ['y' => 2, 'x' => 1], 'a' => [3, 1, 2]]));

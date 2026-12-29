@@ -81,6 +81,27 @@ final class EntryHasher
     }
 
     /**
+     * Whether an entry of a chained audit table holds something else than what was hashed when it was written: it was
+     * modified, or redacted, since. An entry without hash (written before the chain) is not told altered.
+     *
+     * Only the entry itself is checked: ChainVerifier tells the ones deleted, added or moved.
+     *
+     * @param array<string, mixed> $row the columns of the entry, "hash" and "previous_hash" included
+     */
+    public static function isAltered(array $row): bool
+    {
+        if (null === ($row['hash'] ?? null)) {
+            return false;
+        }
+
+        try {
+            return $row['hash'] !== self::hash($row, self::string('previous_hash', $row['previous_hash'] ?? ''));
+        } catch (InvalidArgumentException) {
+            return true;
+        }
+    }
+
+    /**
      * Canonical form of an entry: a JSON object of the format version and the columns of self::COLUMNS, keys sorted.
      *
      * - a missing column is null

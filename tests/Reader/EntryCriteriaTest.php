@@ -137,7 +137,7 @@ final class EntryCriteriaTest extends TestCase
 
         yield 'since after until' => [['since' => new \DateTimeImmutable('2026-12-02'), 'until' => new \DateTimeImmutable('2026-12-01')], '"since" date must be before'];
 
-        yield 'unknown origin' => [['origins' => ['http', 'cron']], 'Unknown blame origin "cron", allowed values: http, console, messenger, system'];
+        yield 'unknown origin' => [['origins' => ['http', 'cron']], 'Unknown blame origin "cron", allowed values: http, console, messenger, agent, system'];
 
         yield 'anonymous with user ids' => [['anonymous' => true, 'blameIds' => ['1']], 'cannot be combined with user ids'];
 

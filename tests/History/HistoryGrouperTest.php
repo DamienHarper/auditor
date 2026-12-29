@@ -51,11 +51,13 @@ final class HistoryGrouperTest extends TestCase
         $this->assertSame(BlameOrigin::Console, $items[0]->origin);
         $this->assertSame(['type' => 'console', 'label' => 'app:sync'], $items[0]->via);
         $this->assertNull($items[0]->username);
+        $this->assertNull($items[0]->agent, 'The label of another context is not an agent.');
 
         $this->assertSame('T1', $items[1]->key);
         $this->assertSame('alice', $items[1]->username);
         $this->assertSame(1, $items[1]->userId);
         $this->assertSame(BlameOrigin::Http, $items[1]->origin);
+        $this->assertNull($items[1]->agent);
         $this->assertSame('2026-11-23 10:00:01', $items[1]->createdAt->format('Y-m-d H:i:s'));
         $this->assertSame(['T1'], $items[1]->getTransactionIds());
         $this->assertSame(['App\Comment', 'App\Post'], $items[1]->getEntities());
@@ -64,6 +66,21 @@ final class HistoryGrouperTest extends TestCase
         $this->assertSame([ChangeKind::Created, ChangeKind::Changed], array_map(static fn (Change $c): ChangeKind => $c->kind, $changes), 'Changes are in chronological order.');
         $this->assertSame(ChangeKind::Created, $items[1]->getMainChange()?->kind);
         $this->assertSame(ChangeKind::Changed, $items[0]->getMainChange()?->kind);
+    }
+
+    public function testTheAgentOfAnAction(): void
+    {
+        $changes = ['changes' => ['title' => ['old' => 'a', 'new' => 'b']]];
+        $items = HistoryGrouper::byTransaction([
+            EntryFactory::entry('update', 'App\Post', '1', $changes, 'T2', ['id' => 1, 'username' => 'alice', 'via' => ['type' => 'agent', 'label' => 'support', 'data' => ['tool' => 'rename']]]),
+            EntryFactory::entry('update', 'App\Post', '1', $changes, 'T1', ['via' => ['type' => 'agent']]),
+            EntryFactory::entry('update', 'App\Post', '1', $changes, 'T0', ['via' => ['type' => 'revert', 'label' => 'T2', 'data' => ['origin' => 'agent', 'agent' => 'support']]]),
+        ]);
+
+        $this->assertSame('support', $items[0]->agent);
+        $this->assertSame('alice', $items[0]->username, 'The person the agent acts for stays the user.');
+        $this->assertNull($items[1]->agent);
+        $this->assertSame('support', $items[2]->agent, 'A revert that an agent asked for.');
     }
 
     public function testCustomKey(): void

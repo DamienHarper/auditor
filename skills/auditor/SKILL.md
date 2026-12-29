@@ -137,8 +137,9 @@ $auditor->getConfiguration()->getBlameContextStack()->run(
 
 Written in `blame.via` (`['type' => ..., 'label' => ..., 'data' => ...]`). Only the innermost context is written.
 Prefer `run()` over `push()`/`pop()`; call `reset()` between messages in long-running workers (the bundle does).
-`BlameContext::$user` blames another user than the user provider's. Contexts of type `console` and `messenger`
-drive `BlameOrigin`.
+`BlameContext::$user` blames another user than the user provider's. Contexts of type `console`, `messenger` and
+`agent` drive `BlameOrigin`. `BlameContext::agent($name, $tool, $call, $run, within: $stack->current())` is the context of
+a tool called by an AI agent; the bundle (Symfony AI) and auditor-laravel (Laravel AI) push it themselves.
 
 ## Reading entries: `DH\Auditor\Model\Entry`
 
@@ -243,7 +244,7 @@ $items = new HistoryGrouper(
 )->group($entries);
 
 foreach ($items as $item) {          // HistoryItem
-    $item->createdAt; $item->username; $item->userId; $item->impersonator; $item->origin; $item->via; $item->entries;
+    $item->createdAt; $item->username; $item->userId; $item->impersonator; $item->origin; $item->via; $item->agent; $item->entries;
     foreach ($item->getChanges() as $change) {   // list<Change>, chronological, mirror associations removed
         $change->kind;               // ChangeKind: Created, Snapshot, Deleted, Set, Changed, Cleared, Added, Removed, Json
         $change->field; $change->old; $change->new; $change->oldLabel; $change->newLabel;
@@ -257,13 +258,31 @@ foreach ($items as $item) {          // HistoryItem
   transaction; a reader can then read a page of N items as a page of N transactions (whole actions). With a key of
   its own, an item may span several transactions: page by entries instead.
 
-- `BlameOrigin::fromEntry($entry)`: `Console` / `Messenger` (blame context type), else `Http` when the blame has
-  a firewall, else `System`. The context wins over the firewall.
+- `BlameOrigin::fromEntry($entry)`: `Console` / `Messenger` / `Agent` (blame context type), else `Http` when the blame
+  has a firewall, else `System`. The context wins over the firewall. A minor version may add a case: give a `match` on
+  it a `default` arm. `$item->agent` is the name of the AI agent, or null.
 - For a `Json` change, `$change->new` is the deep diff tree, not the full value: test `$change->kind` before
   printing.
 - Labels for end users: `DH\Auditor\Contract\FieldLabelResolverInterface::resolve(string $entity, string $field)`
   (default `RawFieldLabelResolver`), `EntityLabelResolverInterface::__invoke(object $entity): ?string` (label
   written in `source` / `target` at write time).
+
+## Reverting an action (`DH\Auditor\Revert\`, 5.4)
+
+`ReverterInterface` (Doctrine: `DH\Auditor\Provider\Doctrine\Persistence\Revert\Reverter`) puts back everything that one
+or several transactions wrote, all or nothing, through the ORM; the revert is audited (`via.type` = `revert`).
+
+```php
+$plan = $reverter->plan($entry->transactionId);        // writes nothing: ->operations, ->obstacles, ->notices
+if ($plan->isExecutable()) {
+    // this plan or nothing: RevertException ($plan) when an obstacle appeared, or when the plan changed since
+    $reverter->revert($entry->transactionId, fingerprint: $plan->fingerprint());
+}
+$reverter->revert($reverter->findAgentRun($run), ConflictStrategy::Skip); // Refuse (default), Skip, Overwrite
+```
+
+It ignores the roles and the read scope: check who may revert before calling it. Masked, ignored and binary values are
+not in the entries, so they cannot be put back. Clear or refresh the entities already loaded afterwards.
 
 ## Verifiable integrity (`DH\Auditor\Integrity\`)
 

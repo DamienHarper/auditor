@@ -28,6 +28,10 @@
     "psr/http-client-implementation": "Timestamp the integrity checkpoints with an RFC 3161 authority (with a psr/http-factory-implementation).",
     "damienharper/auditor-bundle": "Integrate auditor library in your Symfony projects."
   },
+  "conflict": {
+    "damienharper/auditor-doctrine-provider": "<2.4",
+    "damienharper/auditor-eloquent-provider": "<1.4"
+  },
   "autoload": {
     "psr-4": {
       "DH\\Auditor\\": "src"

@@ -14,7 +14,7 @@ features, its publications and its visits; the history of a ticket covers its at
 - [`HistoryGrouper`](#-grouping-entries-into-actions) turns entries into actions (one database transaction, or any
   key you choose) with their author and origin;
 - [`ChangeExtractor`](#-reading-changes) turns entries into a list of `Change`, whatever the format of their diffs;
-- [`BlameOrigin`](#-blame-origin) tells a change made in a web request from one made by a command or a worker;
+- [`BlameOrigin`](#-blame-origin) tells a change made in a web request from one made by a command, a worker or an AI agent;
 - [`FieldLabelResolverInterface` and `EntityLabelResolverInterface`](#-labels) give labels meant for end users.
 
 Reading the history of a root is done by the provider: see the
@@ -72,7 +72,8 @@ foreach (HistoryGrouper::byTransaction($entries) as $item) {
     $item->createdAt;       // date of the most recent entry
     $item->username;        // author, null for a change made without a user
     $item->userId;          // a user id without a username is a user whose name was not recorded
-    $item->origin;          // BlameOrigin::Http, Console, Messenger or System
+    $item->origin;          // BlameOrigin::Http, Console, Messenger, Agent or System
+    $item->agent;           // name of the AI agent that made the change, if any
     $item->via;             // blame context, if any
     $item->impersonator;    // user who impersonated the author (switch user), if any
     $item->getChanges();    // list<Change>, in chronological order
@@ -136,11 +137,17 @@ $items = new HistoryGrouper(extractor: $extractor)->group($entries);
 |---|---|
 | `Console` | blame context of type `console` |
 | `Messenger` | blame context of type `messenger` |
+| `Agent` | blame context of type `agent`: a tool called by an AI agent (auditor 5.4) |
 | `Http` | otherwise, the blame holds a firewall (an authenticated web request) |
 | `System` | anything else |
 
+> [!NOTE]
+> A minor version can add an origin, as 5.4 did with `Agent`: give a `match` on `BlameOrigin` a `default` arm.
+
 The blame context wins over the firewall: a message handled on behalf of a user carries that user, but the change
 was made by the worker. Providers can filter on the origin (see their documentation).
+
+A [revert](concepts/revert.md) has the origin of the context it ran in: the command, the worker or the agent that made it.
 
 ## 🏷️ Labels
 
