@@ -373,6 +373,17 @@ final class RevertPlannerTest extends TestCase
         $this->assertSame([['delete', 'Post#1', []]], $this->summary($plan));
     }
 
+    public function testAnUnknownDefaultValueOfAnObjectInTheTrash(): void
+    {
+        $this->store->objects['Post#1'] = new ObjectState(['points' => 9, 'deleted' => '2026-01-01 00:00:00'], true);
+        $creation = $this->entry('insert', []);
+
+        $plan = $this->plan([$creation, $this->update(['points' => ['old' => null, 'new' => 9]])]);
+
+        $this->assertSame([ObstacleKind::UnreadableValue], $this->kinds($plan->obstacles));
+        $this->assertSame([], $plan->operations);
+    }
+
     /**
      * It was read in the database, where the column was null.
      */

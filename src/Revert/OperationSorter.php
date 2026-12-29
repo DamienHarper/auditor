@@ -26,7 +26,9 @@ final readonly class OperationSorter
      * @param null|\Closure(Reference, string): bool $isWritable whether a field of an object can be emptied
      * @param null|\Closure(Reference, string): bool $isFree     whether the database empties a reference by itself
      *
-     * @return array{list<RevertOperation>, list<RevertOperation>} the deletions, and the updates to write before them
+     * @return array{list<RevertOperation>, list<RevertOperation>, list<array{RevertOperation, string}>} the deletions, the updates to write
+     *                                                                                                   before them, and the references that
+     *                                                                                                   no order allows, which cannot be emptied
      */
     public function deletions(array $deletions, ?\Closure $isWritable = null, ?\Closure $isFree = null): array
     {
@@ -38,7 +40,7 @@ final readonly class OperationSorter
         // nothing prevents the soft deletion of an object that another one refers to
         $isIgnored = static fn (RevertOperation $operation, string $name, Reference $target): bool => !$deleted[(string) $target] || $isFree instanceof \Closure && $isFree($operation->object, $name);
         $isEmptiable = fn (RevertOperation $operation, string $name): bool => $this->isOptional($operation, $name) && (!$isWritable instanceof \Closure || $isWritable($operation->object, $name));
-        [$sorted, $emptied] = $this->sort($deletions, static fn (RevertOperation $operation): array => $operation->previous, $isIgnored, $isEmptiable);
+        [$sorted, $emptied, $locked] = $this->sort($deletions, static fn (RevertOperation $operation): array => $operation->previous, $isIgnored, $isEmptiable);
         $updates = [];
         foreach ($deletions as $deletion) {
             $fields = $emptied[(string) $deletion->object] ?? [];
@@ -62,7 +64,7 @@ final readonly class OperationSorter
             }
         }
 
-        return [array_reverse($sorted), $updates];
+        return [array_reverse($sorted), $updates, $locked];
     }
 
     /**
@@ -97,7 +99,7 @@ final readonly class OperationSorter
      * @param \Closure(RevertOperation, string, Reference): bool $isIgnored   whether a reference may be left out of the order
      * @param \Closure(RevertOperation, string): bool            $isEmptiable
      *
-     * @return array{list<RevertOperation>, array<string, array<string, Reference>>}
+     * @return array{list<RevertOperation>, array<string, array<string, Reference>>, list<array{RevertOperation, string}>}
      */
     private function sort(array $operations, \Closure $values, \Closure $isIgnored, \Closure $isEmptiable): array
     {
@@ -113,6 +115,7 @@ final readonly class OperationSorter
 
         $sorted = [];
         $emptied = [];
+        $locked = [];
         while ([] !== $remaining) {
             $count = \count($remaining);
             foreach ($remaining as $key => $operation) {
@@ -136,12 +139,16 @@ final readonly class OperationSorter
                 }
             }
 
-            // without any that may be empty, the database checks them at the end of the transaction
-            $key ??= array_key_first($cycle);
+            if (null === $key) {
+                // the database may check them at the end of the transaction
+                $key = array_key_first($cycle);
+                $locked[] = [$remaining[$key], $cycle[$key]];
+            }
+
             unset($references[$key][$cycle[$key]]);
         }
 
-        return [$sorted, $emptied];
+        return [$sorted, $emptied, $locked];
     }
 
     /**

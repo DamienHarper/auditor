@@ -174,7 +174,8 @@ final class RevertPlanner
                         }
 
                         $isCreated = array_any($entries, static fn (Entry $other): bool => self::isCreation($other) && $other->id < $entry->id);
-                        $state = $this->undoUpdate($object, $entry, $state, $isCreated);
+                        // in the trash, it stays there
+                        $state = $this->undoUpdate($object, $entry, $state, $isCreated && !$state->trashed);
                         if (null !== $softDeleteField && \array_key_exists($softDeleteField, $entry->getDiffs())) {
                             // back in the trash, or out of it, unless the date it was given is a conflict
                             $state = new ObjectState($state->values, null !== ($state->values[$softDeleteField] ?? null));
@@ -398,7 +399,7 @@ final class RevertPlanner
     }
 
     /**
-     * @param bool $isCreated whether the creation of the object is undone too: the values before the change are not written
+     * @param bool $isCreated whether the object is deleted in the end: the values before the change are not written
      */
     private function undoUpdate(Reference $object, Entry $entry, ObjectState $state, bool $isCreated): ObjectState
     {
@@ -478,9 +479,9 @@ final class RevertPlanner
             return false;
         }
 
-        $instant = $this->store->instant($object->class, $name, $a);
+        [$a, $b] = [$this->store->instant($object->class, $name, $a), $this->store->instant($object->class, $name, $b)];
 
-        return $instant instanceof \DateTimeInterface && $instant === $this->store->instant($object->class, $name, $b);
+        return $a instanceof \DateTimeInterface && $a->format('U.u') === $b?->format('U.u');
     }
 
     /**

@@ -57,6 +57,8 @@ final class OperationSorterTest extends TestCase
      */
     public function testNoReferenceMayBeEmpty(): void
     {
+        [$deletions, , $locked] = new OperationSorter(new InMemoryRevertStore())->deletions($this->operations(OperationKind::Delete, ['Tag#1' => ['owner' => 'Tag#2'], 'Tag#2' => ['owner' => 'Tag#1']]));
+        $this->assertSame([[$deletions[1], 'owner']], $locked);
         $this->assertSame([['Tag#2', 'Tag#1'], []], $this->deletions(['Tag#1' => ['owner' => 'Tag#2'], 'Tag#2' => ['owner' => 'Tag#1']]));
     }
 
