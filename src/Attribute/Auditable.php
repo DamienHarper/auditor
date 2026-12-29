@@ -38,8 +38,8 @@ class Auditable
      *                                   (see the integrity page); null leaves the choice to the integrity option of the
      *                                   provider. Entities sharing an audit table must agree, and a chained table should
      *                                   stay chained: entries written while it is off are reported as unchained
-     * @param null|string $directQueries what is done with the UPDATE and DELETE statements run outside of the ORM on
-     *                                   the table of the entity ("ignore", "warn" or "audit", with providers that
+     * @param null|string $directQueries what is done with the INSERT, UPDATE and DELETE statements run outside of the
+     *                                   ORM on the table of the entity ("ignore", "warn" or "audit", with providers that
      *                                   watch them); null leaves the choice to the direct_queries option of the
      *                                   provider
      *

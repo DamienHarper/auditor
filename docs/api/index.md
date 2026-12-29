@@ -244,7 +244,7 @@ final class Entry
     public function getDiffSource(): ?array;       // entity metadata (schema v2 only)
     public function getDiffTarget(): ?array;       // association target (schema v2 only)
     public function isSnapshot(): bool;            // insert written by audit:snapshot (schema v2 only)
-    public function isDirect(): bool;              // update/remove of a statement run outside of the ORM (schema v2 only)
+    public function isDirect(): bool;              // insert/update/remove of a statement run outside of the ORM (schema v2 only)
     public function isDeepDiff(string $field): bool;   // the field's changeset is a JSON deep diff
     public static function isDiffLeaf(array $node): bool; // leaf ({old}, {new}, {old, new}) of a deep diff
     public function toArray(): array;              // flat array used by exports (same keys for v1 and v2)
@@ -293,7 +293,7 @@ final class User implements UserInterface
 | `maxAge` | `?string` | `null` | ISO 8601 duration after which the entries can be pruned, e.g. "P1Y" |
 | `maxEntries` | `?int` | `null` | Number of most recent entries of the entity kept when pruning (all its objects together, not per object) |
 | `integrity` | `?bool` | `null` | With true, each entry carries the hash of its content and of the entry before it (see the integrity page); null leaves the choice to the integrity option of the provider. Entities sharing an audit table must agree, and a chained table should stay chained: entries written while it is off are reported as unchained |
-| `directQueries` | `?string` | `null` | What is done with the UPDATE and DELETE statements run outside of the ORM on the table of the entity ("ignore", "warn" or "audit", with providers that watch them); null leaves the choice to the direct_queries option of the provider |
+| `directQueries` | `?string` | `null` | What is done with the INSERT, UPDATE and DELETE statements run outside of the ORM on the table of the entity ("ignore", "warn" or "audit", with providers that watch them); null leaves the choice to the direct_queries option of the provider |
 
 | Constant / method | Description |
 |---|---|
@@ -308,7 +308,7 @@ final class User implements UserInterface
 when the attribute is instantiated.
 
 `directQueries` overrides, for the entity, the `direct_queries` option of a provider that watches the statements run
-outside of the ORM (the Doctrine provider): `"audit"` on the one entity changed by a bulk statement, with the option
+outside of the ORM (the Doctrine and Eloquent providers): `"audit"` on the one entity changed by a bulk statement, with the option
 left to `"ignore"`, audits that statement only. An invalid value throws when the attribute is instantiated.
 
 ### RetentionPolicy
