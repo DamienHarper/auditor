@@ -26,9 +26,11 @@ description: "Choose between auditor, auditor-doctrine-provider and auditor-bund
 
 | auditor | auditor-doctrine-provider | auditor-bundle | PHP    | Symfony | Doctrine ORM | Status                |
 |---------|---------------------------|----------------|--------|---------|--------------|-----------------------|
-| 5.x     | 2.x                       | 8.x            | >= 8.4 | >= 8.1  | >= 3.7       | Active development    |
+| 5.x     | 2.x                       | 8.x            | >= 8.4 | 7.4 (LTS) or >= 8.1 | >= 3.7 | Active development    |
 | 4.x     | 1.x                       | 7.x            | >= 8.4 | >= 8.1  | >= 3.2       | Bug and security fixes |
 | 3.x     | —                         | 6.x            | >= 8.2 | >= 5.4  |              | End of life           |
+
+Symfony 7.4 needs auditor 5.4, `auditor-doctrine-provider` 2.4 and `auditor-bundle` 8.5, or later.
 
 Do not mix lines: `auditor-bundle` 8.x needs auditor 5.x and `auditor-doctrine-provider` 2.x,
 `auditor-bundle` 7.x needs auditor 4.x and `auditor-doctrine-provider` 1.x.

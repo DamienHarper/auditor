@@ -59,7 +59,8 @@ schema version 2 of auditor 5.0 (converted by `audit:schema:migrate`). Upgrade o
 No single guide covers the whole path. The steps that exist: the
 [auditor-bundle 6.x upgrade notes](https://damienharper.github.io/auditor-docs/auditor-bundle/6.x/upgrading) and
 [auditor 3.x upgrade notes](https://damienharper.github.io/auditor-docs/auditor/3.x/upgrading) (from DoctrineAuditBundle
-and the early majors), then the guides below for 4.x and later. Back up the audit tables first.
+and the early majors), then the guides below for 4.x and later. On Symfony 7.4, `auditor-bundle` 6.x upgrades directly to
+8.5 or later. Back up the audit tables first.
 
 - [auditor upgrade guides](../upgrade/index.md)
 - [auditor-bundle upgrade guides](https://damienharper.github.io/auditor-docs/auditor-bundle/upgrade)
