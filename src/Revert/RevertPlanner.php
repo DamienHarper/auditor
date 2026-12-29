@@ -25,6 +25,8 @@ final class RevertPlanner
      */
     private const int CLOCK_TOLERANCE = 60;
 
+    private const string UNKNOWN_OBJECT = 'its audit entry does not tell which object it referred to';
+
     /** @var array<string, ?ObjectState> states once reverted, by object */
     private array $states = [];
 
@@ -174,11 +176,6 @@ final class RevertPlanner
                         }
 
                         $isCreated = array_any($entries, static fn (Entry $other): bool => self::isCreation($other) && $other->id < $entry->id);
-                        if ($isCreated && $state->trashed) {
-                            // deleted since: there is nothing left to put back
-                            break;
-                        }
-
                         $state = $this->undoUpdate($object, $entry, $state, $isCreated);
                         if (null !== $softDeleteField && \array_key_exists($softDeleteField, $entry->getDiffs())) {
                             // back in the trash, or out of it, unless the date it was given is a conflict
@@ -403,7 +400,7 @@ final class RevertPlanner
     }
 
     /**
-     * @param bool $isCreated whether the object is deleted in the end: the values before the change are not written
+     * @param bool $isCreated whether the creation of the object is undone too: what its entries do not tell does not matter
      */
     private function undoUpdate(Reference $object, Entry $entry, ObjectState $state, bool $isCreated): ObjectState
     {
@@ -440,7 +437,7 @@ final class RevertPlanner
                 }
             } else {
                 $before = $this->value($object, $name, $change['old'] ?? null);
-                if (!$isCreated && $this->isUnknown($object, $field, $name, $entry, $change['old'] ?? null, $before)) {
+                if ($this->isUnknown($object, $field, $name, $entry, $change['old'] ?? null, $before, !$isCreated)) {
                     // left as it is, not as another change of the action left it
                     $initial = $this->initial[(string) $object]->values ?? [];
                     unset($values[$name]);
@@ -489,21 +486,21 @@ final class RevertPlanner
     }
 
     /**
-     * Whether an entry does not tell the former value of a field, which is reported.
+     * Whether an entry does not tell the former value of a field.
      */
-    private function isUnknown(Reference $object, Field $field, string $name, Entry $entry, mixed $audited, mixed $before): bool
+    private function isUnknown(Reference $object, Field $field, string $name, Entry $entry, mixed $audited, mixed $before, bool $isReported): bool
     {
-        if ($this->isUnknownObject($object, $field, $name, $audited, $before)) {
-            return true;
+        $reason = match (true) {
+            null !== $before => null,
+            FieldKind::Association === $field->kind && null !== $audited => self::UNKNOWN_OBJECT,
+            $field->hasDefault && $this->isDefaultValue($object, $field, $name, $entry) => 'its audit entry does not tell the default value that the database gave it',
+            default => null,
+        };
+        if (null !== $reason && $isReported) {
+            $this->report(ObstacleKind::UnreadableValue, $object, $reason, $name);
         }
 
-        if (null !== $before || !$field->hasDefault || !$this->isDefaultValue($object, $field, $name, $entry)) {
-            return false;
-        }
-
-        $this->report(ObstacleKind::UnreadableValue, $object, 'its audit entry does not tell the default value that the database gave it', $name);
-
-        return true;
+        return null !== $reason;
     }
 
     /**
@@ -958,7 +955,7 @@ final class RevertPlanner
             return false;
         }
 
-        $this->report(ObstacleKind::UnreadableValue, $object, 'its audit entry does not tell which object it referred to', $name);
+        $this->report(ObstacleKind::UnreadableValue, $object, self::UNKNOWN_OBJECT, $name);
 
         return true;
     }

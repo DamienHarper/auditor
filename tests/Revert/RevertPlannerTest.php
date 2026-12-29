@@ -373,12 +373,29 @@ final class RevertPlannerTest extends TestCase
         $this->assertSame([['delete', 'Post#1', []]], $this->summary($plan));
     }
 
-    public function testAnObjectCreatedThenPutInTheTrashIsLeftThere(): void
+    /**
+     * Its reference is emptied: the author may be deleted.
+     */
+    public function testAnObjectCreatedThenPutInTheTrashStaysThere(): void
     {
-        $this->store->objects['Post#1'] = new ObjectState(['points' => 9, 'deleted' => '2026-01-01 00:00:00'], true);
+        $this->store->objects['Post#1'] = new ObjectState(['points' => 9, 'author' => new Reference('Author', '1'), 'deleted' => '2026-01-01 00:00:00'], true);
         $creation = $this->entry('insert', []);
 
-        $plan = $this->plan([$creation, $this->update(['points' => ['old' => null, 'new' => 9]])]);
+        $plan = $this->plan([$creation, $this->update(['points' => ['old' => null, 'new' => 9], 'author' => ['old' => null, 'new' => ['class' => 'Author', 'id' => 1]]])]);
+
+        $this->assertSame([], $plan->obstacles);
+        $this->assertSame([['update', 'Post#1', ['author' => null]]], $this->summary($plan));
+    }
+
+    public function testAnObjectChangedInTheTrash(): void
+    {
+        $this->store->objects['Post#1'] = new ObjectState(['title' => 'deleted-a', 'deleted' => '2026-01-01 00:00:00'], true);
+
+        $plan = $this->plan([
+            $this->entry('insert', ['title' => ['old' => null, 'new' => 'a']]),
+            $this->entry('remove', []),
+            $this->update(['title' => ['old' => 'a', 'new' => 'deleted-a']]),
+        ]);
 
         $this->assertSame([[], []], [$plan->obstacles, $plan->operations]);
     }
