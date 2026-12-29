@@ -179,8 +179,8 @@ What a revert cannot do, whatever the provider:
   of a listener is the message of its exception. A `Rejected` obstacle may name no object (`null`): the database does not
   always tell which one it refused.
 
-The pages of the providers tell the limits of each: [Doctrine](https://damienharper.github.io/auditor-docs/auditor-doctrine-provider/providers/doctrine/revert#-limits),
-[Eloquent](https://damienharper.github.io/auditor-docs/auditor-eloquent-provider/providers/eloquent/revert#-limits).
+Each provider has its own limits, told by the page "Reverting an action" of its documentation:
+[Doctrine](https://damienharper.github.io/auditor-docs/auditor-doctrine-provider), [Eloquent](https://damienharper.github.io/auditor-docs/auditor-eloquent-provider).
 
 ## 🔐 Who may revert
 
