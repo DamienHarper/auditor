@@ -256,10 +256,11 @@ final class Entry
     }
 
     /**
-     * Tells whether this entry records a change made by an UPDATE or DELETE statement run outside of the ORM (a DQL,
-     * DBAL or SQL statement audited by the `direct_queries` option of a provider; schema_version >= 2 only).
+     * Tells whether this entry records a change made by an INSERT, UPDATE or DELETE statement run outside of the ORM (a
+     * DQL, DBAL, query builder or SQL statement audited by the `direct_queries` option of a provider; schema_version >= 2
+     * only).
      *
-     * Such an 'update' or 'remove' entry carries "direct": true in its diffs envelope.
+     * Such an 'insert', 'update' or 'remove' entry carries "direct": true in its diffs envelope.
      */
     public function isDirect(): bool
     {

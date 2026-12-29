@@ -116,9 +116,12 @@ entries flagged with `"snapshot": true`. `$entry->isSnapshot()` tells them from 
 
 ### Direct queries
 
-A provider can audit the `UPDATE` and `DELETE` statements run outside of the ORM (a DQL, DBAL or SQL statement): the
-Doctrine provider does with its [`direct_queries`](https://damienharper.github.io/auditor-docs/auditor-doctrine-provider/providers/doctrine/direct-queries) option. Their `update`
-and `remove` entries are those of a flush, flagged with `"direct": true` in the diffs envelope: `$entry->isDirect()`
+A provider can audit the `INSERT`, `UPDATE` and `DELETE` statements that change the audited entities without the ORM
+telling it (DQL, DBAL, query builder, SQL): the
+[Doctrine provider](https://damienharper.github.io/auditor-docs/auditor-doctrine-provider/providers/doctrine/direct-queries) and the
+[Eloquent provider](https://damienharper.github.io/auditor-docs/auditor-eloquent-provider/providers/eloquent/direct-queries) do with their
+`direct_queries` option. The statements they refuse and their limits are on these pages. Their `insert`, `update` and
+`remove` entries are those the ORM would have given, flagged with `"direct": true` in the diffs envelope: `$entry->isDirect()`
 tells them apart. Entries written before auditor 5.4, and by providers that do not audit such statements, are never
 direct.
 
