@@ -118,6 +118,9 @@ final readonly class BlameContext
         ?UserInterface $user = null,
     ): self;
 
+    // the changes that revert transactions; $within: the enclosing context, whose user, type and agent are kept
+    public static function revert(array $transactionIds, ?self $within = null): self;
+
     public function toArray(): array;         // value of the `via` key
 }
 
@@ -611,6 +614,69 @@ enum BlameOrigin: string
 
 See [Histories](../history.md).
 
+## 🔁 Reverts
+
+```php
+namespace DH\Auditor\Revert;
+
+interface ReverterInterface                    // implemented by the providers
+{
+    // list<string>|string $transactionIds
+    public function plan(array|string $transactionIds, ConflictStrategy $strategy = ConflictStrategy::Refuse): RevertPlan;
+    // with $fingerprint, the plan that was shown is written, or nothing
+    public function revert(array|string $transactionIds, ConflictStrategy $strategy = ConflictStrategy::Refuse, ?string $fingerprint = null): RevertPlan;
+    public function findAgentRun(string $run): array; // list<string>: transactions of a run of an AI agent
+}
+
+enum ConflictStrategy: string { case Refuse = 'refuse'; case Skip = 'skip'; case Overwrite = 'overwrite'; }
+
+final readonly class RevertPlan
+{
+    public array $transactionIds;
+    public array $operations;                  // list<RevertOperation>
+    public array $obstacles;                   // list<Obstacle>, any of them prevents the revert
+    public array $notices;                     // list<Obstacle>, what is not put back
+    public function isEmpty(): bool;
+    public function isExecutable(): bool;
+    public function fingerprint(): string;      // tells whether two plans are the same
+    public function with(array $obstacles, array $notices = []): self; // for the providers
+}
+
+final readonly class RevertOperation
+{
+    public OperationKind $kind;                // Create, Restore, Update, Delete, Link, Unlink
+    public Reference $object;                  // class and id
+    public string $label;
+    public array $values;                      // field => value to write
+    public array $previous;                    // field => value replaced
+    public ?string $field;                     // of the link
+    public ?Reference $target;                 // of the link
+}
+
+final readonly class Obstacle
+{
+    public ObstacleKind $kind;
+    public ?Reference $object;                 // null when nothing tells which object was refused
+    public string $message;
+    public ?string $field;
+}
+
+final readonly class OperationSorter           // for the providers
+{
+    public function __construct(RevertStoreInterface $store);
+    public function deletions(array $deletions, ?\Closure $cost = null, ?\Closure $isFree = null): array; // [deletions in order, updates to write before them, cycles that prevent any order]
+    public function creations(array $creations): array; // [creations in order, updates to write after them]
+}
+
+final readonly class PlanDescriber
+{
+    public function __construct(int $maxLength = 60);
+    public function rows(RevertPlan $plan): array; // list<array{operation, object, changes}>, for a table in a terminal
+}
+```
+
+See [Reverting an action](../concepts/revert.md).
+
 ## 📣 Events
 
 ### LifecycleEvent
@@ -638,6 +704,7 @@ final class AccessDeniedException extends \Exception {}
 final class InvalidArgumentException extends \Exception {}
 final class MappingException extends \Exception {}
 final class ProviderException extends \Exception {}
+final class RevertException extends \RuntimeException { public readonly RevertPlan $plan; }
 ```
 
 ---

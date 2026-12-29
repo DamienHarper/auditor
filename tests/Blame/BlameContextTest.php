@@ -87,4 +87,26 @@ final class BlameContextTest extends TestCase
 
         new BlameContext(' ');
     }
+
+    public function testRevertKeepsTheUserItRunsAs(): void
+    {
+        $user = new User('7', 'julie');
+
+        $context = BlameContext::revert(['T1', 'T2'], new BlameContext('console', 'audit:revert', user: $user));
+
+        $this->assertSame($user, $context->user);
+        $this->assertSame(['type' => 'revert', 'label' => 'T1', 'data' => ['transactions' => ['T1', 'T2'], 'origin' => 'console']], $context->toArray());
+
+        $alone = BlameContext::revert(['T1']);
+        $this->assertNull($alone->user);
+        $this->assertSame(['transactions' => ['T1']], $alone->data);
+    }
+
+    public function testRevertKeepsTheAgentThatAskedForIt(): void
+    {
+        $context = BlameContext::revert(['T1'], BlameContext::agent('support', 'undo', 'call_1', 'run-1'));
+
+        $this->assertSame(['transactions' => ['T1'], 'origin' => 'agent', 'agent' => 'support', 'tool' => 'undo', 'call' => 'call_1', 'run' => 'run-1'], $context->data);
+        $this->assertSame(['transactions' => ['T2']] + $context->data, BlameContext::revert(['T2'], $context)->data, 'Within another revert, the origin of that one.');
+    }
 }

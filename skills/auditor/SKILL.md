@@ -267,6 +267,23 @@ foreach ($items as $item) {          // HistoryItem
   (default `RawFieldLabelResolver`), `EntityLabelResolverInterface::__invoke(object $entity): ?string` (label
   written in `source` / `target` at write time).
 
+## Reverting an action (`DH\Auditor\Revert\`, 5.4)
+
+`ReverterInterface` (Doctrine: `DH\Auditor\Provider\Doctrine\Persistence\Revert\Reverter`) puts back everything that one
+or several transactions wrote, all or nothing, through the ORM; the revert is audited (`via.type` = `revert`).
+
+```php
+$plan = $reverter->plan($entry->transactionId);        // writes nothing: ->operations, ->obstacles, ->notices
+if ($plan->isExecutable()) {
+    // this plan or nothing: RevertException ($plan) when an obstacle appeared, or when the plan changed since
+    $reverter->revert($entry->transactionId, fingerprint: $plan->fingerprint());
+}
+$reverter->revert($reverter->findAgentRun($run), ConflictStrategy::Skip); // Refuse (default), Skip, Overwrite
+```
+
+It ignores the roles and the read scope: check who may revert before calling it. Masked, ignored and binary values are
+not in the entries, so they cannot be put back. Clear or refresh the entities already loaded afterwards.
+
 ## Verifiable integrity (`DH\Auditor\Integrity\`)
 
 Opt-in in the providers (`integrity` option, `#[Auditable(integrity: true|false)]` per entity): each entry of a chained
