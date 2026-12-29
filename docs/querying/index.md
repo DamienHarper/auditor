@@ -42,7 +42,7 @@ if ($page->hasMore()) {
 | `changedFields` | Fields changed by the entries (may need storage support) |
 | `transactionId` | Entries of one transaction |
 | `since` / `until` | Creation date, `since` inclusive, `until` exclusive |
-| `origins` | Where the changes came from (`BlameOrigin` values: `http`, `console`, `messenger`, `system`) |
+| `origins` | Where the changes came from (`BlameOrigin` values: `http`, `console`, `messenger`, `agent`, `system`) |
 | `anonymous` | Only the entries made without user |
 | `impersonated`, `impersonatorId` | Only the entries made while a user impersonated another one, by anyone or by that impersonator |
 | `fieldValues` | Entries that changed a field from or to a value: `new FieldValue('status', 'cancelled')`, `new FieldValue('total', 42, ValueSide::Old)` |

@@ -108,6 +108,16 @@ final readonly class BlameContext
         public ?UserInterface $user = null,   // user to blame instead of the user provider's
     );
 
+    // a tool called by an AI agent; $within: the enclosing context, whose user and run are taken over
+    public static function agent(
+        string $name,
+        ?string $tool = null,
+        ?string $call = null,
+        ?string $run = null,
+        ?self $within = null,
+        ?UserInterface $user = null,
+    ): self;
+
     public function toArray(): array;         // value of the `via` key
 }
 
@@ -115,6 +125,7 @@ final class BlameContextStack
 {
     public function push(BlameContext $context): void;
     public function pop(): ?BlameContext;
+    public function popTo(BlameContext $context): bool; // pops it and those left above it, false when it is not there
     public function current(): ?BlameContext;  // top of the stack, the one written
     public function run(BlameContext $context, callable $callback): mixed;
     public function isEmpty(): bool;
@@ -541,6 +552,7 @@ final class HistoryItem
     public ?array $impersonator;               // user who impersonated the author, if any
     public BlameOrigin $origin;
     public ?array $via;
+    public ?string $agent;                     // name of the AI agent that made the change, if any
     public function getChanges(): array;       // list<Change>, chronological
     public function getMainChange(): ?Change;
     public function getTransactionIds(): array;
@@ -592,6 +604,7 @@ enum BlameOrigin: string
     case Http = 'http';
     case Console = 'console';
     case Messenger = 'messenger';
+    case Agent = 'agent';
     case System = 'system';
 }
 ```

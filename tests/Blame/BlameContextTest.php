@@ -43,6 +43,44 @@ final class BlameContextTest extends TestCase
         $this->assertSame(['type' => 'messenger', 'label' => 'App\Message\ImportProducts'], $context->toArray(), 'The user is blamed, not written in via.');
     }
 
+    public function testAgent(): void
+    {
+        $context = BlameContext::agent('support', 'refund_order', 'call_8f2', 'run-1');
+
+        $this->assertSame([
+            'type' => 'agent',
+            'label' => 'support',
+            'data' => ['tool' => 'refund_order', 'call' => 'call_8f2', 'run' => 'run-1'],
+        ], $context->toArray());
+        $this->assertNull($context->user, 'The user of the user provider is blamed.');
+        $this->assertSame(['type' => 'agent', 'label' => 'support'], BlameContext::agent('support', call: '')->toArray(), 'Nothing is written for what is not known.');
+    }
+
+    public function testAgentActsForTheUserOfTheEnclosingContext(): void
+    {
+        $julie = new User('1', 'julie');
+        $worker = new BlameContext('messenger', 'App\Message\Ask', ['run' => 'not an agent run'], $julie);
+
+        $context = BlameContext::agent('support', run: 'run-1', within: $worker);
+        $this->assertSame($julie, $context->user);
+        $this->assertSame(['run' => 'run-1'], $context->data, 'Only the run of an agent is taken over.');
+
+        $paul = new User('2', 'paul');
+        $this->assertSame($paul, BlameContext::agent('support', within: $worker, user: $paul)->user, 'The given user wins.');
+    }
+
+    public function testAnAgentCalledByAnotherOneKeepsItsRun(): void
+    {
+        $support = BlameContext::agent('support', 'ask_billing', 'call_1', 'run-1');
+        $billing = BlameContext::agent('billing', 'refund_order', 'call_2', 'run-2', $support);
+
+        $this->assertSame('billing', $billing->label);
+        $this->assertSame(['tool' => 'refund_order', 'call' => 'call_2', 'run' => 'run-1'], $billing->data);
+
+        $noRun = BlameContext::agent('billing', run: 'run-2', within: BlameContext::agent('support'));
+        $this->assertSame(['run' => 'run-2'], $noRun->data, 'Its own run when the first agent has none.');
+    }
+
     public function testEmptyTypeIsRejected(): void
     {
         $this->expectException(\InvalidArgumentException::class);

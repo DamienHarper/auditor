@@ -137,8 +137,9 @@ $auditor->getConfiguration()->getBlameContextStack()->run(
 
 Written in `blame.via` (`['type' => ..., 'label' => ..., 'data' => ...]`). Only the innermost context is written.
 Prefer `run()` over `push()`/`pop()`; call `reset()` between messages in long-running workers (the bundle does).
-`BlameContext::$user` blames another user than the user provider's. Contexts of type `console` and `messenger`
-drive `BlameOrigin`.
+`BlameContext::$user` blames another user than the user provider's. Contexts of type `console`, `messenger` and
+`agent` drive `BlameOrigin`. `BlameContext::agent($name, $tool, $call, $run, within: $stack->current())` is the context of
+a tool called by an AI agent; the bundle (Symfony AI) and auditor-laravel (Laravel AI) push it themselves.
 
 ## Reading entries: `DH\Auditor\Model\Entry`
 
@@ -243,7 +244,7 @@ $items = new HistoryGrouper(
 )->group($entries);
 
 foreach ($items as $item) {          // HistoryItem
-    $item->createdAt; $item->username; $item->userId; $item->impersonator; $item->origin; $item->via; $item->entries;
+    $item->createdAt; $item->username; $item->userId; $item->impersonator; $item->origin; $item->via; $item->agent; $item->entries;
     foreach ($item->getChanges() as $change) {   // list<Change>, chronological, mirror associations removed
         $change->kind;               // ChangeKind: Created, Snapshot, Deleted, Set, Changed, Cleared, Added, Removed, Json
         $change->field; $change->old; $change->new; $change->oldLabel; $change->newLabel;
@@ -257,8 +258,9 @@ foreach ($items as $item) {          // HistoryItem
   transaction; a reader can then read a page of N items as a page of N transactions (whole actions). With a key of
   its own, an item may span several transactions: page by entries instead.
 
-- `BlameOrigin::fromEntry($entry)`: `Console` / `Messenger` (blame context type), else `Http` when the blame has
-  a firewall, else `System`. The context wins over the firewall.
+- `BlameOrigin::fromEntry($entry)`: `Console` / `Messenger` / `Agent` (blame context type), else `Http` when the blame
+  has a firewall, else `System`. The context wins over the firewall. A minor version may add a case: give a `match` on
+  it a `default` arm. `$item->agent` is the name of the AI agent, or null.
 - For a `Json` change, `$change->new` is the deep diff tree, not the full value: test `$change->kind` before
   printing.
 - Labels for end users: `DH\Auditor\Contract\FieldLabelResolverInterface::resolve(string $entity, string $field)`
