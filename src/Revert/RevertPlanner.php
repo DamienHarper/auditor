@@ -33,6 +33,9 @@ final class RevertPlanner
     /** @var array<string, ?ObjectState> current states, by object */
     private array $initial = [];
 
+    /** @var array<string, true> objects created by what is reverted, in the trash since: they stay there */
+    private array $leftInTrash = [];
+
     /** @var list<Obstacle> */
     private array $obstacles = [];
 
@@ -51,6 +54,7 @@ final class RevertPlanner
     {
         $this->states = [];
         $this->initial = [];
+        $this->leftInTrash = [];
         $this->obstacles = [];
         $this->notices = [];
         $this->strategy = $strategy;
@@ -139,7 +143,15 @@ final class RevertPlanner
 
                 switch (TransactionType::tryFrom($entry->type)) {
                     case TransactionType::Insert:
-                        if (!$entry->isSnapshot() && $state instanceof ObjectState && !$state->trashed) {
+                        if ($entry->isSnapshot()) {
+                            break;
+                        }
+
+                        $isLeft = $state?->trashed && $initial?->trashed;
+                        if ($isLeft) {
+                            $state = $initial;
+                            $this->leftInTrash[(string) $object] = true;
+                        } elseif ($state instanceof ObjectState && !$state->trashed) {
                             if ($this->isReplaced($object, $entry, $reverted)) {
                                 // whatever the strategy: the object of today is not the one of the action
                                 $this->report(ObstacleKind::Replaced, $object, 'the object that the action created was deleted since, this one was created later with the same identifier');
@@ -160,6 +172,8 @@ final class RevertPlanner
 
                             $state = null;
                         }
+
+                        $this->forget($object, $isLeft);
 
                         break;
 
@@ -437,7 +451,7 @@ final class RevertPlanner
                 }
             } else {
                 $before = $this->value($object, $name, $change['old'] ?? null);
-                if ($this->isUnknown($object, $field, $name, $entry, $change['old'] ?? null, $before, !$isCreated)) {
+                if (!$isCreated && $this->isUnknown($object, $field, $name, $entry, $change['old'] ?? null, $before)) {
                     // left as it is, not as another change of the action left it
                     $initial = $this->initial[(string) $object]->values ?? [];
                     unset($values[$name]);
@@ -486,9 +500,9 @@ final class RevertPlanner
     }
 
     /**
-     * Whether an entry does not tell the former value of a field.
+     * Whether an entry does not tell the former value of a field, which is reported.
      */
-    private function isUnknown(Reference $object, Field $field, string $name, Entry $entry, mixed $audited, mixed $before, bool $isReported): bool
+    private function isUnknown(Reference $object, Field $field, string $name, Entry $entry, mixed $audited, mixed $before): bool
     {
         $reason = match (true) {
             null !== $before => null,
@@ -496,11 +510,13 @@ final class RevertPlanner
             $field->hasDefault && $this->isDefaultValue($object, $field, $name, $entry) => 'its audit entry does not tell the default value that the database gave it',
             default => null,
         };
-        if (null !== $reason && $isReported) {
-            $this->report(ObstacleKind::UnreadableValue, $object, $reason, $name);
+        if (null === $reason) {
+            return false;
         }
 
-        return null !== $reason;
+        $this->report(ObstacleKind::UnreadableValue, $object, $reason, $name);
+
+        return true;
     }
 
     /**
@@ -812,7 +828,11 @@ final class RevertPlanner
 
         $values = $state->values;
         $previous = [];
-        if ($initial instanceof ObjectState) {
+        if (isset($this->leftInTrash[(string) $object])) {
+            // its row must not prevent the deletion of the objects it refers to
+            $values = array_map(static fn (): null => null, array_filter($values, fn (mixed $value, string $name): bool => $this->isEmptied($object, $name, $value), ARRAY_FILTER_USE_BOTH));
+            $previous = array_intersect_key($state->values, $values);
+        } elseif ($initial instanceof ObjectState) {
             $values = array_filter(
                 $values,
                 fn (mixed $value, string $name): bool => !ValueComparator::same($value, $initial->values[$name] ?? null, $this->field($object, $name)),
@@ -841,6 +861,20 @@ final class RevertPlanner
             [] !== $values => new RevertOperation(OperationKind::Update, $object, $label, $values, $previous),
             default => null,
         };
+    }
+
+    /**
+     * Whether a reference to an object whose row is deleted by the plan can be emptied.
+     */
+    private function isEmptied(Reference $object, string $name, mixed $value): bool
+    {
+        if (!$value instanceof Reference || $this->exists($value) || !$this->initial[(string) $value] instanceof ObjectState) {
+            return false;
+        }
+
+        $field = $this->field($object, $name);
+
+        return $field instanceof Field && self::isReadable($field) && $field->nullable && null === $this->store->softDeleteField($value->class);
     }
 
     /**
@@ -1012,5 +1046,18 @@ final class RevertPlanner
         } elseif (!\in_array($obstacle, $this->obstacles, false)) {
             $this->obstacles[] = $obstacle;
         }
+    }
+
+    /**
+     * Forgets what the entries do not tell of an object whose creation is undone: nothing is put back in it.
+     *
+     * @param bool $isLeft whether it is left as it is, whatever changed it since
+     */
+    private function forget(Reference $object, bool $isLeft): void
+    {
+        $kinds = [ObstacleKind::MaskedValue, ObstacleKind::UnreadableValue, ObstacleKind::UnknownField, ObstacleKind::UnknownState, ...$isLeft ? [ObstacleKind::Conflict] : []];
+        $isKept = static fn (Obstacle $obstacle): bool => (string) $obstacle->object !== (string) $object || !\in_array($obstacle->kind, $kinds, true);
+        $this->obstacles = array_values(array_filter($this->obstacles, $isKept));
+        $this->notices = array_values(array_filter($this->notices, $isKept));
     }
 }

@@ -374,17 +374,92 @@ final class RevertPlannerTest extends TestCase
     }
 
     /**
-     * Its reference is emptied: the author may be deleted.
+     * It is left as it is, but its reference is emptied: the author may be deleted.
      */
     public function testAnObjectCreatedThenPutInTheTrashStaysThere(): void
     {
-        $this->store->objects['Post#1'] = new ObjectState(['points' => 9, 'author' => new Reference('Author', '1'), 'deleted' => '2026-01-01 00:00:00'], true);
-        $creation = $this->entry('insert', []);
+        $author = ['class' => 'Author', 'id' => 1];
+        $this->store->objects['Author#1'] = new ObjectState(['title' => 'x']);
+        $this->store->objects['Post#1'] = new ObjectState(['title' => 'changed since', 'points' => 9, 'author' => new Reference('Author', '1'), 'secret' => null, 'deleted' => '2026-01-01 00:00:00'], true);
+        $entries = [
+            $this->entry('insert', ['title' => ['old' => null, 'new' => 'x']], source: $author),
+            $this->entry('insert', ['title' => ['old' => null, 'new' => 'a']]),
+            $this->update(['title' => ['old' => 'a', 'new' => 'b'], 'secret' => ['old' => '***', 'new' => '***'], 'author' => ['old' => ['class' => 'Author', 'label' => 'gone'], 'new' => $author]]),
+        ];
 
-        $plan = $this->plan([$creation, $this->update(['points' => ['old' => null, 'new' => 9], 'author' => ['old' => null, 'new' => ['class' => 'Author', 'id' => 1]]])]);
+        foreach (ConflictStrategy::cases() as $strategy) {
+            $plan = $this->plan($entries, $strategy);
+            $this->assertSame([[], []], [$plan->obstacles, $plan->notices]);
+            $this->assertEqualsCanonicalizing([['update', 'Post#1', ['author' => null]], ['delete', 'Author#1', []]], $this->summary($plan));
+        }
+
+        // nothing to empty when the author stays
+        $this->assertSame([], $this->plan(\array_slice($entries, 1))->operations);
+    }
+
+    /**
+     * What its entries do not tell does not matter: it is deleted.
+     */
+    public function testAnObjectCreatedThenChanged(): void
+    {
+        $this->store->objects['Post#1'] = new ObjectState(['title' => 'a', 'author' => new Reference('Author', '2'), 'secret' => null]);
+        $this->store->objects['Author#2'] = new ObjectState([]);
+
+        $plan = $this->plan([
+            $this->entry('insert', ['title' => ['old' => null, 'new' => 'a'], 'author' => ['old' => null, 'new' => ['class' => 'Author', 'label' => 'gone']]]),
+            $this->update(['secret' => ['old' => '***', 'new' => '***'], 'author' => ['old' => ['class' => 'Author', 'label' => 'gone'], 'new' => ['class' => 'Author', 'id' => 2]]]),
+        ]);
+
+        $this->assertSame([[], []], [$plan->obstacles, $plan->notices]);
+        $this->assertSame([['delete', 'Post#1', []]], $this->summary($plan));
+    }
+
+    /**
+     * A reference is emptied only when it can be, and when the row of its object goes away.
+     */
+    public function testTheReferencesOfAnObjectLeftInTheTrash(): void
+    {
+        $author = new Reference('Author', '1');
+        $trashed = ['deleted' => '2026-01-01 00:00:00'];
+        $this->store->objects = [
+            'Author#1' => new ObjectState([]),
+            'Post#1' => new ObjectState(['author' => $author] + $trashed, true, ['author' => true]),
+            'Post#2' => new ObjectState(['owner' => $author] + $trashed, true),
+            'Post#3' => new ObjectState(['author' => new Reference('Author', '9')] + $trashed, true),
+            'Post#4' => new ObjectState(['author' => new Reference('Post', '5')] + $trashed, true),
+            'Post#5' => new ObjectState([]),
+            'Post#6' => new ObjectState(['secret' => null]),
+        ];
+
+        $entries = [
+            $this->entry('insert', [], source: ['class' => 'Author', 'id' => 1]),
+        ];
+        foreach ([1, 2, 3, 4, 5] as $id) {
+            $entries[] = $this->entry('insert', [], source: ['class' => 'Post', 'id' => $id]);
+        }
+
+        $entries[] = $this->entry('update', ['secret' => ['old' => '***', 'new' => '***']], source: ['class' => 'Post', 'id' => 6]);
+
+        $plan = $this->plan($entries);
+
+        $this->assertEqualsCanonicalizing([['delete', 'Author#1', []], ['delete', 'Post#5', []]], $this->summary($plan));
+        $this->assertSame([ObstacleKind::MaskedValue], array_column($plan->obstacles, 'kind'), 'The one of another object.');
+    }
+
+    /**
+     * The action restored it: it goes back where it was.
+     */
+    public function testAnObjectCreatedThenRestored(): void
+    {
+        $this->store->objects['Post#1'] = new ObjectState(['title' => 'a', 'deleted' => null]);
+
+        $plan = $this->plan([
+            $this->entry('insert', ['title' => ['old' => null, 'new' => 'a']]),
+            $this->update(['deleted' => ['old' => '2026-01-01 00:00:00', 'new' => null]]),
+        ]);
 
         $this->assertSame([], $plan->obstacles);
-        $this->assertSame([['update', 'Post#1', ['author' => null]]], $this->summary($plan));
+        $this->assertSame([['update', 'Post#1', ['deleted' => '2026-01-01 00:00:00']]], $this->summary($plan));
     }
 
     public function testAnObjectChangedInTheTrash(): void

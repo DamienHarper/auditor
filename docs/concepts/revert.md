@@ -152,6 +152,8 @@ What a revert cannot do, whatever the provider:
 - **A deleted object must be known from its creation**, or its `remove` entry must hold its values
   (`full_snapshot_on_remove`). Entries removed by the retention are lost for the revert too. An object purged after it
   was put in the trash by an earlier action needs that snapshot as well.
+- **An object that the action created, put in the trash since, stays there** as it is. Only its nullable references to the
+  objects that the revert really deletes are emptied (an `update` in the plan).
 - **An object is known by its class and its identifier only.** When an identifier was used again for another object, a
   creation is never undone (`Replaced`), but nothing tells that a change was made to the former object.
 - **Two objects linked several times** (a join table without unique key): when there are more links than the action made,
