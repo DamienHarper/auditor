@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace DH\Auditor\Tests\Revert;
 
+use DH\Auditor\Blame\BlameContext;
 use DH\Auditor\Exception\RevertException;
 use DH\Auditor\Model\Entry;
 use DH\Auditor\Revert\ConflictStrategy;
@@ -178,6 +179,33 @@ final class RevertPlannerTest extends TestCase
         $this->assertSame([['create', 'Post#1', ['meta' => null]]], $this->summary($this->plan([$this->entry('remove', [])])));
     }
 
+    /**
+     * The current empty document does not come from the change, which led to null.
+     */
+    public function testADocumentReplacedByNullThenByAnEmptyOne(): void
+    {
+        $this->entry('insert', ['meta' => ['a' => ['new' => 1]]], ['deep_diffs' => ['meta']]);
+        $change = $this->update(['meta' => []], ['meta']);
+        $this->update(['meta' => []], ['meta']);
+        $this->post(['meta' => []]);
+
+        $this->assertSame([ObstacleKind::Conflict], $this->kinds($this->plan([$change])->obstacles));
+        $this->assertSame([['update', 'Post#1', ['meta' => ['a' => 1]]]], $this->summary($this->plan([$change], ConflictStrategy::Overwrite)));
+
+        // an empty document replaced by null, then empty again
+        $this->entry('insert', ['meta' => []], ['deep_diffs' => ['meta']]);
+        $change = $this->update(['meta' => []], ['meta']);
+        $this->update(['meta' => []], ['meta']);
+        $plan = $this->plan([$change]);
+        $this->assertTrue($plan->isEmpty());
+        $this->assertSame([], $plan->obstacles);
+
+        // null or an empty document before: the change led to the current one
+        $this->entry('insert', ['meta' => ['a' => ['new' => 1]]], ['deep_diffs' => ['meta']]);
+        $this->update(['meta' => ['a' => ['old' => 1]]], ['meta']);
+        $this->assertSame([['update', 'Post#1', ['meta' => null]]], $this->summary($this->plan([$this->update(['meta' => []], ['meta'])])));
+    }
+
     public function testADocumentReplacedByNullThatTheHistoryDoesNotTell(): void
     {
         $this->post(['meta' => null, 'title' => 'B']);
@@ -190,9 +218,11 @@ final class RevertPlannerTest extends TestCase
         $this->assertSame('meta', $plan->notices[0]->field);
 
         $this->post(['meta' => []]);
-        $plan = $this->plan([$this->update(['meta' => []], ['meta'])]);
-        $this->assertSame([['update', 'Post#1', ['meta' => null]]], $this->summary($plan), 'Only null leads to an empty document.');
-        $this->assertSame([], $plan->obstacles);
+        foreach ([$change, $this->update(['meta' => []], ['meta'])] as $toEmpty) {
+            $plan = $this->plan([$toEmpty], ConflictStrategy::Skip);
+            $this->assertSame(['meta' => null], array_diff_key($plan->operations[0]->values, ['title' => 1]), 'Only null leads to an empty document.');
+            $this->assertNotContains('meta', array_column($plan->notices, 'field'));
+        }
     }
 
     public function testAnEmptiedDocumentReplacedByNull(): void
@@ -419,9 +449,46 @@ final class RevertPlannerTest extends TestCase
         $this->update(['title' => ['old' => 'New', 'new' => 'B'], 'status' => ['old' => null, 'new' => 'since']]);
         $this->update(['title' => ['old' => 'B', 'new' => 'New'], 'status' => ['old' => 'since', 'new' => null]]);
         $this->entry('remove', []);
-        $this->entry('insert', ['title' => ['old' => null, 'new' => 'New']]);
+        $this->entry('insert', ['title' => ['old' => null, 'new' => 'New']], via: BlameContext::revert(['tx']));
+        $plan = $this->plan([$insert]);
 
-        $this->assertSame([['delete', 'Post#1', []]], $this->summary($this->plan([$insert])));
+        $this->assertSame([], $plan->obstacles);
+        $this->assertSame([['delete', 'Post#1', []]], $this->summary($plan));
+    }
+
+    /**
+     * An object is known by its identifier only: the one of today is not the one that the action created.
+     */
+    public function testAnObjectCreatedAgainBySomethingElseIsAConflict(): void
+    {
+        $this->post(['title' => 'New']);
+        $insert = $this->entry('insert', ['title' => ['old' => null, 'new' => 'New']]);
+        $this->entry('insert', [], ['snapshot' => true]);
+        $this->assertTrue($this->plan([$insert])->isExecutable(), 'A snapshot creates nothing.');
+
+        $this->entry('remove', []);
+        $this->entry('insert', ['title' => ['old' => null, 'new' => 'New']], via: new BlameContext('import'));
+        $this->assertSame([ObstacleKind::Conflict], $this->kinds($this->plan([$insert])->obstacles));
+    }
+
+    /**
+     * The "ignored_columns_resolver" decides for each object.
+     */
+    public function testAFieldThatTheEntriesOfOneObjectDoNotTell(): void
+    {
+        $unreadable = ['title' => true, 'secret' => true, 'updated' => true];
+        $this->store->objects['Post#1'] = new ObjectState([], unreadable: $unreadable);
+        $this->store->objects['Post#2'] = new ObjectState(['title' => 'B']);
+        $change = ['title' => ['old' => 'A', 'new' => 'B']];
+        $entries = [$this->update($change + ['updated' => ['old' => 1, 'new' => 2]]), $this->entry('update', $change, source: ['id' => 2, 'class' => 'Post'])];
+
+        $plan = $this->plan($entries);
+        $this->assertSame([ObstacleKind::UnreadableValue], $this->kinds($plan->obstacles));
+        $this->assertSame('Post#1', (string) $plan->obstacles[0]->object);
+        $this->assertSame([['update', 'Post#2', ['title' => 'A']]], $this->summary($plan));
+
+        $masked = $this->update(['secret' => ['old' => '***', 'new' => '***']]);
+        $this->assertSame([ObstacleKind::MaskedValue], $this->kinds($this->plan([$masked])->obstacles));
     }
 
     /**
@@ -798,7 +865,7 @@ final class RevertPlannerTest extends TestCase
      * @param array<string, mixed>      $diffs
      * @param array<string, mixed>      $source
      */
-    private function entry(string $type, ?array $changes, array $diffs = [], array $source = ['id' => 1, 'class' => 'Post', 'label' => 'My post']): Entry
+    private function entry(string $type, ?array $changes, array $diffs = [], array $source = ['id' => 1, 'class' => 'Post', 'label' => 'My post'], ?BlameContext $via = null): Entry
     {
         return $this->store->entries[] = Entry::fromArray([
             'id' => ++$this->lastId,
@@ -807,6 +874,7 @@ final class RevertPlannerTest extends TestCase
             'object_id' => (string) $source['id'],
             'transaction_id' => $this->transaction,
             'diffs' => json_encode(['source' => $source] + (null === $changes ? [] : ['changes' => $changes]) + $diffs, JSON_THROW_ON_ERROR),
+            'blame' => $via instanceof BlameContext ? json_encode(['via' => $via->toArray()], JSON_THROW_ON_ERROR) : null,
             'created_at' => new \DateTimeImmutable('2026-01-01 00:00:'.$this->lastId),
         ]);
     }

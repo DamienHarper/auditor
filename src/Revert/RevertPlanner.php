@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace DH\Auditor\Revert;
 
+use DH\Auditor\Blame\BlameContext;
 use DH\Auditor\Model\Entry;
 use DH\Auditor\Model\TransactionType;
 use DH\Auditor\Tests\Revert\RevertPlannerTest;
@@ -287,7 +288,7 @@ final class RevertPlanner
     private function isChangedSince(Reference $object, Entry $entry, ObjectState $state, array $reverted): bool
     {
         foreach ($entry->getDiffs() as $name => $change) {
-            $field = $this->store->field($object->class, (string) $name);
+            $field = $this->field($object, (string) $name);
             if (!$field instanceof Field || !self::isReadable($field) || !\is_array($change)) {
                 continue;
             }
@@ -313,9 +314,14 @@ final class RevertPlanner
                 return true;
             }
 
+            if (self::isCreation($other) && BlameContext::REVERT !== ($other->via['type'] ?? null)) {
+                // deleted, then created again with the same identifier: another object, unless a revert put it back
+                return true;
+            }
+
             if (TransactionType::Update->value === $other->type && array_any(
                 array_keys($other->getDiffs()),
-                fn (int|string $name): bool => $this->isFieldChangedSince($this->store->field($object->class, (string) $name), \array_key_exists($name, $created), $state->values[$name] ?? null),
+                fn (int|string $name): bool => $this->isFieldChangedSince($this->field($object, (string) $name), \array_key_exists($name, $created), $state->values[$name] ?? null),
             )) {
                 return true;
             }
@@ -354,13 +360,18 @@ final class RevertPlanner
                 // null to an empty document or the other way round, or a document replaced by null (Doctrine provider
                 // before 2.4)
                 $before = null;
-                if ([] !== $current && !$this->documentBefore($object, $entry, $name, $before)) {
-                    $this->report(ObstacleKind::UnreadableValue, $object, 'its value is not in the audit entries', $name);
+                if (!$this->documentBefore($object, $entry, $name, $current, $before)) {
+                    if ([] !== $current) {
+                        $this->report(ObstacleKind::UnreadableValue, $object, 'its value is not in the audit entries', $name);
 
-                    continue;
+                        continue;
+                    }
+
+                    // an empty document, as null to an empty document left it
+                    $before = null;
                 }
 
-                $conflict = null !== $current && [] !== $current;
+                $conflict = null !== $current && ([] !== $current || null !== $before && [] !== $before);
             } elseif ($entry->isDeepDiff($name)) {
                 $conflict = null !== $current && !\is_array($current);
                 $before = JsonDiff::revert($change, \is_array($current) ? $current : null, $conflict);
@@ -428,12 +439,12 @@ final class RevertPlanner
     }
 
     /**
-     * Reads the document that a JSON field held before a change, from the previous entries. Returns false when they do
-     * not tell it.
+     * Reads the document that a JSON field held before a change written as an empty deep diff, from the previous entries.
+     * Returns false when they do not tell it.
      */
-    private function documentBefore(Reference $object, Entry $change, string $name, mixed &$document): bool
+    private function documentBefore(Reference $object, Entry $change, string $name, mixed $current, mixed &$document): bool
     {
-        $field = $this->store->field($object->class, $name);
+        $field = $this->field($object, $name);
         $isKnown = false;
         $isUncertain = false;
         $document = null;
@@ -464,8 +475,8 @@ final class RevertPlanner
         }
 
         if ($isUncertain) {
-            // null or an empty document: the change led to null, so it was not null already
-            $document = [];
+            // null or an empty document: the change led to the other one, the current value unless it changed since
+            $document = null === $current ? [] : null;
         }
 
         return $isKnown;
@@ -508,7 +519,7 @@ final class RevertPlanner
         if ([] !== $removal->getDiffs()) {
             foreach ($removal->getDiffs() as $name => $change) {
                 $name = (string) $name;
-                if (\is_array($change) && \array_key_exists('old', $change) && null === $change['old'] && null === ($change['new'] ?? null) && $this->store->field($object->class, $name) instanceof Field) {
+                if (\is_array($change) && \array_key_exists('old', $change) && null === $change['old'] && null === ($change['new'] ?? null) && $this->field($object, $name) instanceof Field) {
                     // an empty field, whatever its kind
                     $values[$name] = null;
 
@@ -562,7 +573,7 @@ final class RevertPlanner
             foreach ($entry->getDiffs() as $name => $change) {
                 $name = (string) $name;
                 $names[$name] = true;
-                $field = $this->store->field($object->class, $name);
+                $field = $this->field($object, $name);
                 if (!$field instanceof Field || !self::isReadable($field) || !\is_array($change)) {
                     continue;
                 }
@@ -657,7 +668,7 @@ final class RevertPlanner
         if ($initial instanceof ObjectState) {
             $values = array_filter(
                 $values,
-                fn (mixed $value, string $name): bool => !ValueComparator::same($value, $initial->values[$name] ?? null, true === $this->store->field($object->class, $name)?->numeric),
+                fn (mixed $value, string $name): bool => !ValueComparator::same($value, $initial->values[$name] ?? null, true === $this->field($object, $name)?->numeric),
                 ARRAY_FILTER_USE_BOTH,
             );
             $previous = array_intersect_key($initial->values, $values);
@@ -727,11 +738,27 @@ final class RevertPlanner
     }
 
     /**
+     * A field of the class of an object, unreadable when the entries of this very object do not tell it.
+     */
+    private function field(Reference $object, string $name): ?Field
+    {
+        $field = $this->store->field($object->class, $name);
+        if ($field instanceof Field
+            && isset($this->initial[(string) $object]->unreadable[$name])
+            && !\in_array($field->kind, [FieldKind::Masked, FieldKind::Automatic], true)
+        ) {
+            return new Field(FieldKind::Unreadable, $field->nullable, $field->numeric);
+        }
+
+        return $field;
+    }
+
+    /**
      * The field, or null when its value cannot be read from the entries, which is reported.
      */
     private function readableField(Reference $object, string $name): ?Field
     {
-        $field = $this->store->field($object->class, $name);
+        $field = $this->field($object, $name);
         if (!$field instanceof Field) {
             $this->report(ObstacleKind::UnknownField, $object, 'there is no such field any more', $name);
 
@@ -786,7 +813,7 @@ final class RevertPlanner
      */
     private function value(Reference $object, string $name, mixed $value): mixed
     {
-        if (FieldKind::Json !== $this->store->field($object->class, $name)?->kind && \is_array($value) && 2 === \count($value) && \array_key_exists('value', $value) && \array_key_exists('label', $value)) {
+        if (FieldKind::Json !== $this->field($object, $name)?->kind && \is_array($value) && 2 === \count($value) && \array_key_exists('value', $value) && \array_key_exists('label', $value)) {
             $value = $value['value'];
         }
 

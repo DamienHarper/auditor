@@ -11,7 +11,9 @@ final readonly class ObjectState
 {
     /**
      * @param array<string, mixed> $values
-     * @param bool                 $trashed whether the object is soft deleted
+     * @param bool                 $trashed    whether the object is soft deleted
+     * @param array<string, true>  $unreadable names of the fields that the audit entries of this object do not tell, when
+     *                                         it is not so for every object of the class (RevertStoreInterface::field())
      */
-    public function __construct(public array $values, public bool $trashed = false) {}
+    public function __construct(public array $values, public bool $trashed = false, public array $unreadable = []) {}
 }

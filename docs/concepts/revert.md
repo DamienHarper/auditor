@@ -150,6 +150,8 @@ What a revert cannot do, whatever the provider:
 - **A deleted object must be known from its creation**, or its `remove` entry must hold its values
   (`full_snapshot_on_remove`). Entries removed by the retention are lost for the revert too. An object purged after it
   was put in the trash by an earlier action needs that snapshot as well.
+- **An object is known by its class and its identifier only.** When an identifier was used again for another object, a
+  creation is not undone (`Conflict`), but nothing tells that a change was made to the former object.
 - **It is all or nothing for each action.** There is no way to choose the objects or the fields to revert; `Skip` only
   leaves out what cannot be put back.
 - **The transactions reverted together belong to one entity manager, or one connection.** What an action wrote in several
