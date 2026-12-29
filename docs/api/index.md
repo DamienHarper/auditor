@@ -661,6 +661,13 @@ final readonly class Obstacle
     public ?string $field;
 }
 
+final readonly class OperationSorter           // for the providers
+{
+    public function __construct(RevertStoreInterface $store);
+    public function deletions(array $deletions): array; // [deletions in order, updates to write before them]
+    public function creations(array $creations): array; // [creations in order, updates to write after them]
+}
+
 final readonly class PlanDescriber
 {
     public function __construct(int $maxLength = 60);

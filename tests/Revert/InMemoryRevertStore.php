@@ -44,6 +44,7 @@ final class InMemoryRevertStore implements RevertStoreInterface
             'meta' => new Field(FieldKind::Json),
             'options' => new Field(FieldKind::Json, false),
             'author' => new Field(FieldKind::Association),
+            'owner' => new Field(FieldKind::Association, false),
             'secret' => new Field(FieldKind::Masked),
             'picture' => new Field(FieldKind::Unreadable),
             default => null,
