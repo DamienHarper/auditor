@@ -400,6 +400,21 @@ final class RevertPlannerTest extends TestCase
         $this->assertTrue($this->plan([$removal], ConflictStrategy::Skip)->isEmpty());
     }
 
+    public function testAnObjectDeletedAndRestoredTwiceByTheSameTransactionIsNotDeleted(): void
+    {
+        $this->post(['title' => 'C', 'deleted' => null]);
+        $entries = [
+            $this->update(['deleted' => ['old' => '2026-01-01', 'new' => null], 'title' => ['old' => 'A', 'new' => 'B']]),
+            $this->update(['deleted' => ['old' => '2026-01-02', 'new' => null], 'title' => ['old' => 'B', 'new' => 'C']]),
+            $this->entry('remove', []),
+            $this->entry('remove', []),
+        ];
+
+        $plan = $this->plan($entries);
+        $this->assertSame([['update', 'Post#1', ['title' => 'A']]], $this->summary($plan));
+        $this->assertSame([], $plan->obstacles);
+    }
+
     public function testASoftDeletedObjectIsRestored(): void
     {
         $this->store->objects['Post#1'] = new ObjectState(['title' => 'A'], true);
