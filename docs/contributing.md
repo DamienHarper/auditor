@@ -109,16 +109,16 @@ The project includes a `Makefile` that allows you to test against different comb
 | Option | Values                                | Default  | Description              |
 |--------|---------------------------------------|----------|--------------------------|
 | `php`  | `8.4`, `8.5`, `8.6`                   | `8.4`    | PHP version              |
-| `sf`   | `8.1`, `8.2`                          | `8.1`    | Symfony version          |
+| `sf`   | `7.4`, `8.1`, `8.2`                    | `8.1`    | Symfony version          |
 | `args` | Any PHPUnit/tool arguments            | (varies) | Additional arguments     |
 
 **Valid PHP/Symfony Combinations:**
 
 | PHP Version | Symfony Versions |
 |-------------|------------------|
-| 8.4         | 8.1, 8.2         |
-| 8.5         | 8.1, 8.2         |
-| 8.6         | 8.1, 8.2         |
+| 8.4         | 7.4, 8.1, 8.2    |
+| 8.5         | 7.4, 8.1, 8.2    |
+| 8.6         | 7.4, 8.1, 8.2    |
 
 **Examples:**
 
@@ -216,7 +216,7 @@ When you submit a Pull Request, GitHub Actions will automatically run:
 
 - **PHPUnit tests** across the full matrix:
   - PHP versions: 8.4, 8.5, 8.6
-  - Symfony versions: 8.1, 8.2
+  - Symfony versions: 7.4, 8.1, 8.2
 - **PHP-CS-Fixer** for code style validation
 - **PHPStan** for static analysis
 - **Code coverage** report
