@@ -37,6 +37,7 @@ final class InMemoryRevertStore implements RevertStoreInterface
         return match ($field) {
             'title', 'status', 'date', 'deleted' => new Field(FieldKind::Value),
             'price' => new Field(FieldKind::Value, numeric: true),
+            'amount' => new Field(FieldKind::Value, numeric: true, scale: 2),
             'updated' => new Field(FieldKind::Automatic),
             'meta' => new Field(FieldKind::Json),
             'options' => new Field(FieldKind::Json, false),

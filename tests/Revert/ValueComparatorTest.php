@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace DH\Auditor\Tests\Revert;
 
+use DH\Auditor\Revert\Field;
+use DH\Auditor\Revert\FieldKind;
 use DH\Auditor\Revert\Reference;
 use DH\Auditor\Revert\ValueComparator;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -49,6 +51,10 @@ final class ValueComparatorTest extends TestCase
 
         yield 'an exponent is a text' => ['1e3', '1000', false];
 
+        yield 'a document whose text became a number' => [['code' => '5'], ['code' => 5], false];
+
+        yield 'a document whose boolean became a number' => [[['on' => true]], [['on' => 1]], false];
+
         yield 'null and empty' => [null, '', false];
 
         yield 'null and false' => [false, null, false];
@@ -74,8 +80,31 @@ final class ValueComparatorTest extends TestCase
     #[TestWith(['60.00', '60', true])]
     #[TestWith(['100', '1', false])]
     #[TestWith(['1.51', '1.5', false])]
-    public function testTheTextsOfANumericFieldAreNumbers(string $a, string $b, bool $expected): void
+    #[TestWith([100 / 3, '33.333333333333', true])]
+    #[TestWith([100 / 3, '33.33333333333', false])]
+    #[TestWith(['33.333333333333336', '33.333333333333', false])]
+    public function testTheTextsOfANumericFieldAreNumbers(float|string $a, string $b, bool $expected): void
     {
-        $this->assertSame($expected, ValueComparator::same($a, $b, true));
+        $this->assertSame($expected, ValueComparator::same($a, $b, new Field(FieldKind::Value, numeric: true)));
+    }
+
+    #[TestWith([100 / 3, '33.33', true])]
+    #[TestWith(['2.675', '2.68', true])]
+    #[TestWith([0.000_01, '0.00', true])]
+    #[TestWith(['-1.999', -2, true])]
+    #[TestWith(['33.339', '33.33', false])]
+    #[TestWith(['33.34', '33.33', false])]
+    #[TestWith(['12345678901234567.89', '12345678901234567.88', false])]
+    public function testADecimalIsRoundedByTheDatabase(float|int|string $a, float|int|string $b, bool $expected): void
+    {
+        $this->assertSame($expected, ValueComparator::same($a, $b, new Field(FieldKind::Value, numeric: true, scale: 2)));
+        $this->assertSame($expected, ValueComparator::same($b, $a, new Field(FieldKind::Value, numeric: true, scale: 2)));
+    }
+
+    public function testTheTypeIsAPartOfTheValuesOfADocument(): void
+    {
+        $this->assertFalse(ValueComparator::sameInDocument('5', 5));
+        $this->assertFalse(ValueComparator::sameInDocument(true, 1));
+        $this->assertTrue(ValueComparator::sameInDocument(60.0, 60));
     }
 }

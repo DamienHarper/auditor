@@ -102,7 +102,7 @@ the time of the action, within a minute. The revert leaves it as it is, or lets 
 | `UnknownState` | The entries do not tell the values of the deleted object, or when it was put in the trash before that | left out |
 | `ReferenceMissing` | An object that the value refers to does not exist any more | left out |
 | `NotAudited` | A link to an object that is not audited | left out |
-| `Unsupported` | An entry of an older format, a value that cannot be written | left out, unless found while writing |
+| `Unsupported` | An entry of an older format, a value that cannot be written, an object whose audit is disabled | left out, unless found by the provider |
 | `MissingValue` | A deleted object needs a value that was never audited | prevents the revert |
 | `Referenced` | Another object refers to the one to delete, or would be deleted with it | prevents the revert |
 | `Altered` | An entry of a [chained](integrity.md) audit table was modified, or redacted, since it was written | prevents the revert |
@@ -157,6 +157,11 @@ What a revert cannot do, whatever the provider:
   nothing tells which one to remove (`Unsupported`). Links that were removed together come back as one.
 - **A deleted object whose `remove` entry does not hold its values** comes back with `null` in the nullable fields that
   no entry mentions: a field added to the class since, with a default value in the database, is one of them.
+- **A value that the database transformed when it wrote it is taken for a value changed since**: the entry holds the one
+  that the application gave. The decimals rounded to the scale of their column are recognized, not a text that was
+  truncated, a number rounded to a single precision (`REAL`, `FLOAT`), nor what a trigger wrote: choose `Overwrite`.
+- **What is not audited at the time of the revert is refused** (`Unsupported`): an object whose audit is disabled would be
+  changed without a trace.
 - **It is all or nothing for each action.** There is no way to choose the objects or the fields to revert; `Skip` only
   leaves out what cannot be put back.
 - **The transactions reverted together belong to one entity manager, or one connection.** What an action wrote in several
@@ -168,7 +173,8 @@ What a revert cannot do, whatever the provider:
 - **A date that the action set to the current time** (`approved_at`), and that was changed again since, is taken for a date
   of last update: it is left as it is, and the plan does not tell it.
 - **`Rejected` and `Unsupported` obstacles have their reason in English**, from the database or the provider. The one
-  of a listener is the message of its exception.
+  of a listener is the message of its exception. A `Rejected` obstacle may name no object (`null`): the database does not
+  always tell which one it refused.
 
 The pages of the providers tell the limits of each: [Doctrine](https://damienharper.github.io/auditor-docs/auditor-doctrine-provider/providers/doctrine/revert#-limits),
 [Eloquent](https://damienharper.github.io/auditor-docs/auditor-eloquent-provider/providers/eloquent/revert#-limits).

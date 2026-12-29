@@ -88,10 +88,10 @@ final class JsonDiff
 
             if (Entry::isDiffLeaf($node)) {
                 $isExpected = \array_key_exists($from, $node)
-                    ? $exists && ValueComparator::same($value[$key], $node[$from])
+                    ? $exists && ValueComparator::sameInDocument($value[$key], $node[$from])
                     : !$exists;
                 $isDone = \array_key_exists($to, $node)
-                    ? $exists && ValueComparator::same($value[$key], $node[$to])
+                    ? $exists && ValueComparator::sameInDocument($value[$key], $node[$to])
                     : !$exists;
                 $conflict = $conflict || (!$isExpected && !$isDone);
                 if (\array_key_exists($to, $node)) {

@@ -311,6 +311,35 @@ final class RevertPlannerTest extends TestCase
         $this->assertTrue($this->plan([$insert])->isExecutable());
     }
 
+    /**
+     * The entry holds the value that the application gave, the database the one it rounded.
+     */
+    public function testADecimalThatTheDatabaseRoundedIsNoConflict(): void
+    {
+        $this->post(['amount' => '33.33']);
+
+        $plan = $this->plan([$this->update(['amount' => ['old' => 66.666_666_666_667, 'new' => 33.333_333_333_333_336]])]);
+        $this->assertSame([['update', 'Post#1', ['amount' => 66.666_666_666_667]]], $this->summary($plan));
+        $this->assertTrue($this->plan([$this->entry('insert', ['amount' => ['old' => null, 'new' => 33.333_333_333_333_336]])])->isExecutable());
+        $this->assertTrue($this->plan([$this->update(['amount' => ['old' => 33.333_333_333_333_336, 'new' => '33.33']])])->isEmpty());
+
+        $plan = $this->plan([$this->update(['amount' => ['old' => 1, 'new' => 33.34]])]);
+        $this->assertSame([ObstacleKind::Conflict], $this->kinds($plan->obstacles));
+    }
+
+    public function testAChangeOfTypeInADocumentIsReverted(): void
+    {
+        $this->post(['meta' => ['code' => 5]]);
+
+        $plan = $this->plan([$this->update(['meta' => ['code' => ['old' => '5', 'new' => 5]]], ['meta'])]);
+
+        $this->assertSame([['update', 'Post#1', ['meta' => ['code' => '5']]]], $this->summary($plan));
+
+        // changed since
+        $plan = $this->plan([$this->update(['meta' => ['code' => ['old' => '4', 'new' => '5']]], ['meta'])]);
+        $this->assertSame([ObstacleKind::Conflict], $this->kinds($plan->obstacles));
+    }
+
     public function testTheFingerprintTellsAPlanFromAnother(): void
     {
         $this->post(['title' => 'B']);

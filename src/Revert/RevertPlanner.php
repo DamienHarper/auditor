@@ -326,7 +326,7 @@ final class RevertPlanner
             }
 
             $created = $entry->isDeepDiff((string) $name) ? JsonDiff::apply($change, null) : $this->value($object, (string) $name, $change['new'] ?? null);
-            if (!ValueComparator::same($state->values[$name] ?? null, $created, $field->numeric)) {
+            if (!ValueComparator::same($state->values[$name] ?? null, $created, $field)) {
                 return true;
             }
         }
@@ -408,7 +408,7 @@ final class RevertPlanner
                 }
 
                 $after = $this->value($object, $name, $change['new'] ?? null);
-                $conflict = !ValueComparator::same($current, $after, $field->numeric) && !ValueComparator::same($current, $before, $field->numeric);
+                $conflict = !ValueComparator::same($current, $after, $field) && !ValueComparator::same($current, $before, $field);
                 if ($conflict && null !== $before && $this->isDateOfTheChange($object, $name, $after, $entry)) {
                     // the date of the last update, which the changes made since moved forward
                     continue;
@@ -715,7 +715,7 @@ final class RevertPlanner
         if ($initial instanceof ObjectState) {
             $values = array_filter(
                 $values,
-                fn (mixed $value, string $name): bool => !ValueComparator::same($value, $initial->values[$name] ?? null, true === $this->field($object, $name)?->numeric),
+                fn (mixed $value, string $name): bool => !ValueComparator::same($value, $initial->values[$name] ?? null, $this->field($object, $name)),
                 ARRAY_FILTER_USE_BOTH,
             );
             $previous = array_intersect_key($initial->values, $values);
@@ -816,7 +816,7 @@ final class RevertPlanner
             && isset($this->initial[(string) $object]->unreadable[$name])
             && !\in_array($field->kind, [FieldKind::Masked, FieldKind::Automatic], true)
         ) {
-            return new Field(FieldKind::Unreadable, $field->nullable, $field->numeric);
+            return new Field(FieldKind::Unreadable, $field->nullable, $field->numeric, $field->scale);
         }
 
         return $field;
