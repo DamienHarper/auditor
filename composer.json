@@ -29,8 +29,8 @@
     "damienharper/auditor-bundle": "Integrate auditor library in your Symfony projects."
   },
   "conflict": {
-    "damienharper/auditor-doctrine-provider": "<2.4",
-    "damienharper/auditor-eloquent-provider": "<1.4"
+    "damienharper/auditor-doctrine-provider": "<1.0.0 || >1.0.0 <2.4",
+    "damienharper/auditor-eloquent-provider": "<1.0.0 || >1.0.0 <1.4"
   },
   "autoload": {
     "psr-4": {
