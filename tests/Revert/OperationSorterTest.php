@@ -87,7 +87,7 @@ final class OperationSorterTest extends TestCase
 
         // the database empties it by itself
         [$deletions, $updates] = $sorter->deletions($operations, null, $isFirst);
-        $this->assertSame(['Tag#2', 'Tag#1'], array_map(static fn (RevertOperation $operation): string => (string) $operation->object, $deletions));
+        $this->assertSame(['Tag#2', 'Tag#1'], \array_map(static fn (RevertOperation $operation): string => (string) $operation->object, $deletions));
         $this->assertSame([], $updates);
     }
 
@@ -115,8 +115,8 @@ final class OperationSorterTest extends TestCase
         [$deletions, $updates] = new OperationSorter(new InMemoryRevertStore())->deletions($this->operations(OperationKind::Delete, $objects));
 
         return [
-            array_map(static fn (RevertOperation $operation): string => (string) $operation->object, $deletions),
-            array_map(fn (RevertOperation $operation): array => [(string) $operation->object, $this->texts($operation->values), $this->texts($operation->previous)], $updates),
+            \array_map(static fn (RevertOperation $operation): string => (string) $operation->object, $deletions),
+            \array_map(fn (RevertOperation $operation): array => [(string) $operation->object, $this->texts($operation->values), $this->texts($operation->previous)], $updates),
         ];
     }
 
@@ -130,8 +130,8 @@ final class OperationSorterTest extends TestCase
         [$creations, $updates] = new OperationSorter(new InMemoryRevertStore())->creations($this->operations(OperationKind::Create, $objects));
 
         return [
-            array_map(fn (RevertOperation $operation): array => [(string) $operation->object, $this->texts($operation->values)], $creations),
-            array_map(fn (RevertOperation $operation): array => [(string) $operation->object, $this->texts($operation->values), $this->texts($operation->previous)], $updates),
+            \array_map(fn (RevertOperation $operation): array => [(string) $operation->object, $this->texts($operation->values)], $creations),
+            \array_map(fn (RevertOperation $operation): array => [(string) $operation->object, $this->texts($operation->values), $this->texts($operation->previous)], $updates),
         ];
     }
 
@@ -144,7 +144,7 @@ final class OperationSorterTest extends TestCase
     {
         $operations = [];
         foreach ($objects as $object => $values) {
-            $values = array_map(static fn (string $value): Reference|string => str_contains($value, '#') ? new Reference(...explode('#', $value)) : $value, $values);
+            $values = \array_map(static fn (string $value): Reference|string => str_contains($value, '#') ? new Reference(...explode('#', $value)) : $value, $values);
             $operations[] = new RevertOperation($kind, new Reference(...explode('#', $object)), $object, OperationKind::Create === $kind ? $values : [], OperationKind::Delete === $kind ? $values : []);
         }
 
@@ -158,6 +158,6 @@ final class OperationSorterTest extends TestCase
      */
     private function texts(array $values): array
     {
-        return array_map(static fn (mixed $value): mixed => $value instanceof Reference ? (string) $value : $value, $values);
+        return \array_map(static fn (mixed $value): mixed => $value instanceof Reference ? (string) $value : $value, $values);
     }
 }

@@ -153,7 +153,7 @@ final readonly class TimestampVerifier
      */
     private function untrustedBundle(TimestampToken $token): ?string
     {
-        $pems = array_map(static fn (string $der): string => "-----BEGIN CERTIFICATE-----\n".chunk_split(base64_encode($der), 64, "\n")."-----END CERTIFICATE-----\n", $token->certificates);
+        $pems = \array_map(static fn (string $der): string => "-----BEGIN CERTIFICATE-----\n".chunk_split(base64_encode($der), 64, "\n")."-----END CERTIFICATE-----\n", $token->certificates);
         foreach ($this->untrustedCertificates as $file) {
             $pem = is_file($file) ? @file_get_contents($file) : false;
             if (false === $pem) {

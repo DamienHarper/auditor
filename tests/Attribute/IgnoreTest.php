@@ -29,7 +29,7 @@ final class IgnoreTest extends TestCase
     {
         $attributes = new \ReflectionClass(ClassLevelFieldsModel::class)->getAttributes(Ignore::class);
 
-        $fields = array_map(static fn (\ReflectionAttribute $attribute): ?string => $attribute->newInstance()->field, $attributes);
+        $fields = \array_map(static fn (\ReflectionAttribute $attribute): ?string => $attribute->newInstance()->field, $attributes);
         $this->assertSame(['password', 'remember_token'], $fields);
     }
 

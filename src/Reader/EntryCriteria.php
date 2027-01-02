@@ -114,7 +114,7 @@ final readonly class EntryCriteria
 
         foreach ($origins as $origin) {
             if (!\is_string($origin) || null === BlameOrigin::tryFrom($origin)) {
-                throw new InvalidArgumentException(\sprintf('Unknown blame origin "%s", allowed values: %s.', $origin, implode(', ', array_map(static fn (BlameOrigin $case): string => $case->value, BlameOrigin::cases()))));
+                throw new InvalidArgumentException(\sprintf('Unknown blame origin "%s", allowed values: %s.', $origin, implode(', ', \array_map(static fn (BlameOrigin $case): string => $case->value, BlameOrigin::cases()))));
             }
         }
 

@@ -156,7 +156,7 @@ final readonly class OperationSorter
             if (null === $key) {
                 // the database may check them at the end of the transaction
                 $key = array_key_first($cycle);
-                $locked[] = array_map(static fn (string $object, string $name): array => [$remaining[$object], $name], array_keys($cycle), array_values($cycle));
+                $locked[] = \array_map(static fn (string $object, string $name): array => [$remaining[$object], $name], array_keys($cycle), array_values($cycle));
             }
 
             unset($references[$key][$cycle[$key]]);

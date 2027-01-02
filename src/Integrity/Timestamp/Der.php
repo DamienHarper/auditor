@@ -84,7 +84,7 @@ final class Der
             throw new InvalidArgumentException(\sprintf('"%s" is not an object identifier.', $oid));
         }
 
-        $arcs = array_map(intval(...), explode('.', $oid));
+        $arcs = \array_map(\intval(...), explode('.', $oid));
         $bytes = self::base128($arcs[0] * 40 + $arcs[1]);
         foreach (\array_slice($arcs, 2) as $arc) {
             $bytes .= self::base128($arc);

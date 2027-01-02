@@ -124,7 +124,7 @@ final class RevertPlanner
     private function walk(Reference $object, array $entries, ?ObjectState $state, array &$links): ?ObjectState
     {
         $initial = $state;
-        $reverted = array_map(static fn (Entry $entry): ?int => $entry->id, $entries);
+        $reverted = \array_map(static fn (Entry $entry): ?int => $entry->id, $entries);
         $softDeleteField = $this->store->softDeleteField($object->class);
         $transactions = [];
         foreach ($entries as $entry) {
@@ -839,7 +839,7 @@ final class RevertPlanner
         $previous = [];
         if (isset($this->leftInTrash[(string) $object])) {
             // its row must not prevent the deletion of the objects it refers to
-            $values = [...$values, ...array_map(static fn (): null => null, array_filter($values, fn (mixed $value, string $name): bool => $this->isEmptied($object, $name, $value), ARRAY_FILTER_USE_BOTH))];
+            $values = [...$values, ...\array_map(static fn (): null => null, array_filter($values, fn (mixed $value, string $name): bool => $this->isEmptied($object, $name, $value), ARRAY_FILTER_USE_BOTH))];
         }
 
         if ($initial instanceof ObjectState) {

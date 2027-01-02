@@ -32,7 +32,7 @@ final class MaskTest extends TestCase
     {
         $attributes = new \ReflectionClass(ClassLevelFieldsModel::class)->getAttributes(Mask::class);
 
-        $masks = array_map(static fn (\ReflectionAttribute $attribute): array => [$attribute->newInstance()->field, $attribute->newInstance()->strategy], $attributes);
+        $masks = \array_map(static fn (\ReflectionAttribute $attribute): array => [$attribute->newInstance()->field, $attribute->newInstance()->strategy], $attributes);
         $this->assertSame([['email', MaskStrategy::KeyedHash], ['phone', MaskStrategy::Hidden]], $masks);
     }
 

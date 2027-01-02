@@ -131,8 +131,8 @@ final class IntegrityReport
             'first_entry_id' => $this->firstEntryId,
             'from_seal' => $this->fromSeal,
             'violation_count' => $this->violationCount,
-            'violations' => array_map(static fn (Violation $violation): array => $violation->toArray(), $this->violations),
-            'notices' => array_map(static fn (Violation $violation): array => $violation->toArray(), $this->notices),
+            'violations' => \array_map(static fn (Violation $violation): array => $violation->toArray(), $this->violations),
+            'notices' => \array_map(static fn (Violation $violation): array => $violation->toArray(), $this->notices),
         ];
     }
 }

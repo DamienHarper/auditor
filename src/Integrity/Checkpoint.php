@@ -133,7 +133,7 @@ final readonly class Checkpoint
      */
     public function timestampsColumn(): ?string
     {
-        return [] === $this->timestamps ? null : EntryHasher::encode(array_map(static fn (Timestamp $timestamp): array => $timestamp->toArray(), $this->timestamps));
+        return [] === $this->timestamps ? null : EntryHasher::encode(\array_map(static fn (Timestamp $timestamp): array => $timestamp->toArray(), $this->timestamps));
     }
 
     /**
@@ -209,7 +209,7 @@ final readonly class Checkpoint
             return [new Timestamp(Timestamp::UNREADABLE, '', \is_string($column) ? $column : (string) json_encode($column))];
         }
 
-        return array_map(static function (mixed $timestamp): Timestamp {
+        return \array_map(static function (mixed $timestamp): Timestamp {
             try {
                 return Timestamp::fromArray(\is_array($timestamp) ? $timestamp : []);
             } catch (InvalidArgumentException) {
