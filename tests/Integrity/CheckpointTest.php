@@ -77,7 +77,7 @@ final class CheckpointTest extends TestCase
         $this->assertSame('2026-12-17 21:00:00', $row['created_at']);
 
         // as a database returns it: strings, a padded CHAR column, microseconds
-        $read = Checkpoint::fromRow(['id' => '7', 'entry_id' => '5', 'created_at' => '2026-12-17 21:00:00.000000', 'key_id' => 'abcdef0123456789  '] + array_map(static fn (mixed $value): mixed => \is_int($value) ? (string) $value : $value, $row));
+        $read = Checkpoint::fromRow(['id' => '7', 'entry_id' => '5', 'created_at' => '2026-12-17 21:00:00.000000', 'key_id' => 'abcdef0123456789  '] + \array_map(static fn (mixed $value): mixed => \is_int($value) ? (string) $value : $value, $row));
 
         $this->assertSame(7, $read->id);
         $this->assertSame('ed25519', $read->algorithm);
@@ -113,7 +113,7 @@ final class CheckpointTest extends TestCase
 
         $timestamps = Checkpoint::fromRow(['timestamps' => $column] + $row)->timestamps;
 
-        $this->assertSame(array_map(static fn (string $token): array => ['type' => Timestamp::UNREADABLE, 'authority' => '', 'token' => $token], $tokens), array_values(array_filter(array_map(static fn (Timestamp $timestamp): array => $timestamp->toArray(), $timestamps), static fn (array $timestamp): bool => Timestamp::UNREADABLE === $timestamp['type'])));
+        $this->assertSame(\array_map(static fn (string $token): array => ['type' => Timestamp::UNREADABLE, 'authority' => '', 'token' => $token], $tokens), array_values(array_filter(\array_map(static fn (Timestamp $timestamp): array => $timestamp->toArray(), $timestamps), static fn (array $timestamp): bool => Timestamp::UNREADABLE === $timestamp['type'])));
     }
 
     /**

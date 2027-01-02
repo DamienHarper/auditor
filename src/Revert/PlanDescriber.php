@@ -25,7 +25,7 @@ final readonly class PlanDescriber
      */
     public function rows(RevertPlan $plan): array
     {
-        return array_map(fn (RevertOperation $operation): array => [
+        return \array_map(fn (RevertOperation $operation): array => [
             $operation->kind->value,
             $this->object($operation),
             $this->changes($operation),

@@ -1030,7 +1030,7 @@ final class RevertPlannerTest extends TestCase
 
         $plan = $this->plan([$trashed, $comment]);
         $this->assertSame([], $plan->obstacles);
-        $this->assertSame([['update', 'Comment#1'], ['restore', 'Post#1']], array_map(static fn (array $operation): array => \array_slice($operation, 0, 2), $this->summary($plan)));
+        $this->assertSame([['update', 'Comment#1'], ['restore', 'Post#1']], \array_map(static fn (array $operation): array => \array_slice($operation, 0, 2), $this->summary($plan)));
 
         $this->assertTrue($this->plan([$creation, $trashed])->isEmpty(), 'Created by what is reverted, it stays deleted.');
     }
@@ -1084,7 +1084,7 @@ final class RevertPlannerTest extends TestCase
         $this->store->links = ['Post#1.tags.Tag#2'];
         $plan = $this->plan([$this->link('associate', 2), $this->link('dissociate', 3)]);
 
-        $this->assertSame([['link', 'Post#1', 'tags', 'Tag#3'], ['unlink', 'Post#1', 'tags', 'Tag#2']], array_map(
+        $this->assertSame([['link', 'Post#1', 'tags', 'Tag#3'], ['unlink', 'Post#1', 'tags', 'Tag#2']], \array_map(
             static fn (RevertOperation $operation): array => [$operation->kind->value, (string) $operation->object, $operation->field, (string) $operation->target],
             $plan->operations,
         ));
@@ -1102,7 +1102,7 @@ final class RevertPlannerTest extends TestCase
 
         $plan = $this->plan([$entry], ConflictStrategy::Skip);
         $this->assertTrue($plan->isEmpty());
-        $this->assertSame([[ObstacleKind::Unsupported, 'tags']], array_map(static fn (Obstacle $obstacle): array => [$obstacle->kind, $obstacle->field], $plan->notices));
+        $this->assertSame([[ObstacleKind::Unsupported, 'tags']], \array_map(static fn (Obstacle $obstacle): array => [$obstacle->kind, $obstacle->field], $plan->notices));
 
         $plan = $this->plan([$entry, $this->link('associate', 2)]);
         $this->assertSame([], $plan->obstacles);
@@ -1234,7 +1234,7 @@ final class RevertPlannerTest extends TestCase
      */
     private function summary(RevertPlan $plan): array
     {
-        return array_map(static fn (RevertOperation $operation): array => [$operation->kind->value, (string) $operation->object, $operation->values], $plan->operations);
+        return \array_map(static fn (RevertOperation $operation): array => [$operation->kind->value, (string) $operation->object, $operation->values], $plan->operations);
     }
 
     /**

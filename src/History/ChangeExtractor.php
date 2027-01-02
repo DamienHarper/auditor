@@ -262,7 +262,7 @@ final readonly class ChangeExtractor
      */
     private function orderedFields(string $entity, array $fields): array
     {
-        $fields = array_values(array_filter(array_map(strval(...), $fields), static fn (string $field): bool => !\in_array($field, ['source', 'target', 'is_owning_side', 'join_table', 'table'], true)));
+        $fields = array_values(array_filter(\array_map(\strval(...), $fields), static fn (string $field): bool => !\in_array($field, ['source', 'target', 'is_owning_side', 'join_table', 'table'], true)));
 
         if (!isset($this->fields[$entity])) {
             return $fields;

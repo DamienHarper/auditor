@@ -90,7 +90,7 @@ final class NdjsonCheckpointLogTest extends TestCase
 
         $this->assertSame([$second, $other], $log->publishMissing([$first, $second, $third, $other, $second]));
         $this->assertSame([], $log->publishMissing([$first, $second, $third]));
-        $this->assertSame([1, 3, 2, 2], array_map(static fn (Checkpoint $checkpoint): ?int => $checkpoint->id, $log->read()));
+        $this->assertSame([1, 3, 2, 2], \array_map(static fn (Checkpoint $checkpoint): ?int => $checkpoint->id, $log->read()));
         $this->assertSame([], $log->publishMissing([new Checkpoint('COMMENT_AUDIT', CheckpointKind::Seal, 2, str_repeat('d', 64), null, new \DateTimeImmutable('2026-12-17 23:00:00'), id: 2)]));
 
         // without id, by hash
@@ -111,7 +111,7 @@ final class NdjsonCheckpointLogTest extends TestCase
         // appended by another process: known to the next call
         new NdjsonCheckpointLog($this->path)->publish($second);
         $this->assertSame([$third], $log->publishMissing([$first, $second, $third]));
-        $this->assertSame([1, 2, 3], array_map(static fn (Checkpoint $checkpoint): ?int => $checkpoint->id, $log->read()));
+        $this->assertSame([1, 2, 3], \array_map(static fn (Checkpoint $checkpoint): ?int => $checkpoint->id, $log->read()));
 
         // the lines read before are not read again: a line changed in place since (same size) is left to the verification
         $content = (string) file_get_contents($this->path);
@@ -140,7 +140,7 @@ final class NdjsonCheckpointLogTest extends TestCase
         file_put_contents($replaced, json_encode(['id' => $first->id, ...$first->toRow()], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)."\n");
         rename($replaced, $this->path);
         $this->assertSame([$second, $third], $log->publishMissing([$first, $second, $third]));
-        $this->assertSame([1, 2, 3], array_map(static fn (Checkpoint $checkpoint): ?int => $checkpoint->id, $log->read()));
+        $this->assertSame([1, 2, 3], \array_map(static fn (Checkpoint $checkpoint): ?int => $checkpoint->id, $log->read()));
 
         // its lines counted from its start again
         file_put_contents($this->path, "not json\n");

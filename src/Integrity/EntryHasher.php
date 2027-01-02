@@ -224,7 +224,7 @@ final class EntryHasher
         }
 
         if (\is_array($value)) {
-            $value = array_map(self::normalize(...), $value);
+            $value = \array_map(self::normalize(...), $value);
             if (!array_is_list($value)) {
                 // an object read as an array (a key starting with a NUL byte): its keys are sorted too
                 ksort($value, SORT_STRING);

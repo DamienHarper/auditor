@@ -17,7 +17,7 @@ final class RevertException extends \RuntimeException
     {
         parent::__construct([] === $plan->obstacles ? 'The action was not reverted: what the revert would do has changed since it was confirmed.' : \sprintf(
             'The action cannot be reverted: %s',
-            implode(' ', array_map(static fn (Obstacle $obstacle): string => $obstacle->message, $plan->obstacles)),
+            implode(' ', \array_map(static fn (Obstacle $obstacle): string => $obstacle->message, $plan->obstacles)),
         ), 0, $previous);
     }
 }

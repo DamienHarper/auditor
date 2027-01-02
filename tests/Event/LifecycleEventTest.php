@@ -97,7 +97,7 @@ final class LifecycleEventTest extends TestCase
 
     public function testRequiredKeysMayHoldNull(): void
     {
-        $payload = array_map(static fn (mixed $value): null => null, self::PAYLOAD);
+        $payload = \array_map(static fn (mixed $value): null => null, self::PAYLOAD);
 
         $event = new LifecycleEvent($payload);
 

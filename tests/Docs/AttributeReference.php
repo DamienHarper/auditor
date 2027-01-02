@@ -93,7 +93,7 @@ final class AttributeReference
      */
     private static function row(string ...$cells): string
     {
-        return '| '.implode(' | ', array_map(
+        return '| '.implode(' | ', \array_map(
             static fn (string $cell): string => str_replace('|', '\|', (string) preg_replace('/\s+/', ' ', $cell)),
             $cells,
         )).' |';
@@ -117,7 +117,7 @@ final class AttributeReference
     {
         $docComment = (string) preg_replace(['#^\s*/\*\*#', '#\*/\s*$#'], '', $docComment);
 
-        return array_map(static fn (string $line): string => mb_trim((string) preg_replace('/^\s*\*\s?/', '', $line)), explode("\n", $docComment));
+        return \array_map(static fn (string $line): string => mb_trim((string) preg_replace('/^\s*\*\s?/', '', $line)), explode("\n", $docComment));
     }
 
     /**

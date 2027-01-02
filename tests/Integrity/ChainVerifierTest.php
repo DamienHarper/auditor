@@ -148,7 +148,7 @@ final class ChainVerifierTest extends TestCase
         $this->assertSame(2, $report->entriesBeforeActivation);
         $this->assertSame(2, $report->entries);
         $this->assertSame(3, $report->firstEntryId);
-        $this->assertSame([ViolationKind::EntriesBeforeActivation], array_map(static fn (Violation $violation): ViolationKind => $violation->kind, $report->getNotices()));
+        $this->assertSame([ViolationKind::EntriesBeforeActivation], \array_map(static fn (Violation $violation): ViolationKind => $violation->kind, $report->getNotices()));
     }
 
     public function testAChainThatDoesNotStartAtTheGenesisIsBroken(): void
@@ -374,7 +374,7 @@ final class ChainVerifierTest extends TestCase
         $report = new ChainVerifier()->verify(self::TABLE, $entries, [$seal]);
 
         $this->assertSame(1, $report->entriesBeforeActivation);
-        $this->assertSame([ViolationKind::UnchainedEntry, ViolationKind::UnchainedEntry, ViolationKind::CheckpointMismatch], array_map(static fn (Violation $violation): ViolationKind => $violation->kind, $report->getViolations()));
+        $this->assertSame([ViolationKind::UnchainedEntry, ViolationKind::UnchainedEntry, ViolationKind::CheckpointMismatch], \array_map(static fn (Violation $violation): ViolationKind => $violation->kind, $report->getViolations()));
     }
 
     #[RequiresPhpExtension('sodium')]
@@ -483,7 +483,7 @@ final class ChainVerifierTest extends TestCase
 
         $this->assertTrue($report->isValid());
         $this->assertSame(1, $report->checkpoints);
-        $this->assertSame([ViolationKind::UnverifiedCheckpoints], array_map(static fn (Violation $violation): ViolationKind => $violation->kind, $report->getNotices()));
+        $this->assertSame([ViolationKind::UnverifiedCheckpoints], \array_map(static fn (Violation $violation): ViolationKind => $violation->kind, $report->getNotices()));
     }
 
     public function testTimestampsAreChecked(): void
@@ -540,7 +540,7 @@ final class ChainVerifierTest extends TestCase
         $ofAnotherTable = new Checkpoint('comment_audit', CheckpointKind::Seal, 1, EntryHasher::GENESIS, null, new \DateTimeImmutable(), id: 9)->withTimestamp($first->timestamps[0]);
         $report = new ChainVerifier(timestampVerifier: new TimestampVerifier([TestTsa::DIRECTORY.'/root.crt']))->verify(self::TABLE, $entries, [$later, $earlier, $ofAnotherTable]);
         // copied from another table, and not linked to the checkpoint before it
-        $this->assertSame([ViolationKind::BrokenCheckpointChain, ViolationKind::BrokenCheckpointChain], array_map(static fn (Violation $violation): ViolationKind => $violation->kind, $report->getViolations()));
+        $this->assertSame([ViolationKind::BrokenCheckpointChain, ViolationKind::BrokenCheckpointChain], \array_map(static fn (Violation $violation): ViolationKind => $violation->kind, $report->getViolations()));
         $this->assertSame(2, $report->timestampedCheckpoints);
         $latest = TimestampVerifier::read($later->timestamps[0])?->genTime->format('Y-m-d H:i:s.u');
         $this->assertNotSame(TimestampVerifier::read($earlier->timestamps[0])?->genTime->format('Y-m-d H:i:s.u'), $latest);
@@ -640,7 +640,7 @@ final class ChainVerifierTest extends TestCase
         $this->assertSame([ViolationKind::UnverifiedCheckpoints, ViolationKind::UnverifiedTimestamps], self::noticeKinds($report));
 
         $report = new ChainVerifier()->verify(self::TABLE, $entries, [$first, $stamped, $third]);
-        $this->assertSame([], array_map(static fn (Violation $violation): string => $violation->message, $report->getViolations()), 'A notice: the next seal timestamps it.');
+        $this->assertSame([], \array_map(static fn (Violation $violation): string => $violation->message, $report->getViolations()), 'A notice: the next seal timestamps it.');
         $this->assertSame([ViolationKind::UnverifiedCheckpoints, ViolationKind::UntimestampedCheckpoints, ViolationKind::UnverifiedTimestamps], self::noticeKinds($report));
         $this->assertSame('1 checkpoints written after the first timestamped one have no timestamp (the first, #3, on 2026-12-18 08:30:00 UTC): an authority failed (the next seal timestamps them), or they were signed again.', $report->getNotices()[1]->message);
     }
@@ -653,7 +653,7 @@ final class ChainVerifierTest extends TestCase
 
         foreach ([new ChainVerifier(), new ChainVerifier(timestampVerifier: new TimestampVerifier())] as $verifier) {
             $report = $verifier->verify(self::TABLE, $entries, [$checkpoint]);
-            $this->assertSame([[ViolationKind::InvalidTimestamp, 4, 'A timestamp of checkpoint #4 cannot be read: the timestamps of the checkpoint were modified.']], array_map(static fn (Violation $violation): array => [$violation->kind, $violation->checkpointId, $violation->message], $report->getViolations()));
+            $this->assertSame([[ViolationKind::InvalidTimestamp, 4, 'A timestamp of checkpoint #4 cannot be read: the timestamps of the checkpoint were modified.']], \array_map(static fn (Violation $violation): array => [$violation->kind, $violation->checkpointId, $violation->message], $report->getViolations()));
             $this->assertStringStartsWith('1 timestamps were not verified', $report->getNotices()[1]->message, 'The other timestamps are checked.');
         }
     }
@@ -691,7 +691,7 @@ final class ChainVerifierTest extends TestCase
 
         // the last checkpoints deleted from the database, and the chain rewritten after the first: only the copy knows
         $report = new ChainVerifier()->verify(self::TABLE, $entries, [$first], anchored: [$first, $second, $third]);
-        $this->assertSame([[ViolationKind::AnchorMismatch, 2], [ViolationKind::AnchorMismatch, 3]], array_map(static fn (Violation $violation): array => [$violation->kind, $violation->checkpointId], $report->getViolations()));
+        $this->assertSame([[ViolationKind::AnchorMismatch, 2], [ViolationKind::AnchorMismatch, 3]], \array_map(static fn (Violation $violation): array => [$violation->kind, $violation->checkpointId], $report->getViolations()));
         $this->assertSame(1, $report->anchoredCheckpoints);
 
         // a checkpoint rewritten in the database (signed again with the same key, say)
@@ -705,7 +705,7 @@ final class ChainVerifierTest extends TestCase
         // a checkpoint of another table among those of the table is reported once, not as unanchored
         $report = new ChainVerifier()->verify(self::TABLE, $entries, [$first, $second, $third, $ofAnotherTable], anchored: [$first, $second, $third]);
         // copied from another table, and not linked to the checkpoint before it
-        $this->assertSame([ViolationKind::BrokenCheckpointChain, ViolationKind::BrokenCheckpointChain], array_map(static fn (Violation $violation): ViolationKind => $violation->kind, $report->getViolations()));
+        $this->assertSame([ViolationKind::BrokenCheckpointChain, ViolationKind::BrokenCheckpointChain], \array_map(static fn (Violation $violation): ViolationKind => $violation->kind, $report->getViolations()));
         $this->assertSame([ViolationKind::UnverifiedCheckpoints], self::noticeKinds($report));
 
         // an empty copy: every checkpoint is unanchored
@@ -764,7 +764,7 @@ final class ChainVerifierTest extends TestCase
      */
     private static function noticeKinds(IntegrityReport $report): array
     {
-        return array_map(static fn (Violation $violation): ViolationKind => $violation->kind, $report->getNotices());
+        return \array_map(static fn (Violation $violation): ViolationKind => $violation->kind, $report->getNotices());
     }
 
     /**
@@ -773,6 +773,6 @@ final class ChainVerifierTest extends TestCase
     private function assertFindings(array $expected, IntegrityReport $report, string $message = ''): void
     {
         $this->assertFalse($report->isValid(), $message);
-        $this->assertSame($expected, array_map(static fn (Violation $violation): array => [$violation->kind, $violation->entryId], $report->getViolations()), $message);
+        $this->assertSame($expected, \array_map(static fn (Violation $violation): array => [$violation->kind, $violation->entryId], $report->getViolations()), $message);
     }
 }
